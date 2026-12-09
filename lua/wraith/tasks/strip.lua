@@ -1,10 +1,27 @@
 local M = {}
 
--- the strip never takes more rows than this from the conversation.
-local rows = 6
+-- what the strip does unless it is told otherwise: up to six rows between the conversation and the prompt,
+-- commands and agents alike, each with its time.
+local options = {
+	-- prompt: rows above the prompt. sidebar: a column at the right edge. header, footer: one line.
+	position = "prompt",
+	-- the strip never takes more rows than this.
+	rows = 6,
+	-- the columns a sidebar takes.
+	width = 36,
+	-- a name longer than this is cut, so the time beside it stays on screen.
+	name_width = 64,
+	commands = true,
+	agents = true,
+	elapsed = true,
+	hint = true,
+	marks = { waiting = "●", running = "○" },
+}
 
--- a name longer than this is cut, so the time beside it stays on screen.
-local name_width = 64
+local slots = { prompt = "activity", sidebar = "sidebar", header = "header", footer = "footer" }
+
+-- the tools whose jobs are agents, not commands.
+local agent_tools = { agent = true, fork = true, send_message = true }
 
 local accent = { foreground = "accent" }
 local muted = { foreground = "muted" }
@@ -69,10 +86,43 @@ local function frame(now)
 		lines[#lines + 1] = text
 	end
 
+	if options.position == "header" or options.position == "footer" then
+		-- one line has room for what runs side by side: the first few, then the count of the rest.
+		local parts, shown = {}, 0
+		for _, job in ipairs(state.jobs) do
+			if shown == 3 then
+				break
+			end
+			if shown > 0 then
+				parts[#parts + 1] = { "  │  ", muted }
+			end
+			parts[#parts + 1] = {
+				(job.waiting and options.marks.waiting or options.marks.running) .. " ",
+				job.waiting and accent or muted,
+			}
+			parts[#parts + 1] = { cut(job.label, math.min(options.name_width, 28)), job.waiting and strong or nil }
+			if options.elapsed then
+				parts[#parts + 1] = { " " .. elapsed(math.max(0, now - math.floor(job.started_ms / 1000))), muted }
+			end
+			shown = shown + 1
+		end
+		if #state.jobs > shown then
+			parts[#parts + 1] = { "  +" .. (#state.jobs - shown), muted }
+		end
+		add(parts)
+		return lines, spans
+	end
+
+	local rows, name_width = options.rows, options.name_width
+	local narrow = options.position == "sidebar"
+	if narrow then
+		-- a column has the height of the conversation, and no room for a long name beside its time.
+		rows, name_width = 40, math.max(8, options.width - 12)
+	end
 	local left = #state.jobs
 	for _, job in ipairs(state.jobs) do
 		-- a command the assistant gave a title has the command itself on a row of its own while the turn waits on it.
-		local titled = job.command ~= nil and job.command ~= job.label
+		local titled = job.command ~= nil and job.command ~= job.label and not narrow
 		local need = job.waiting and titled and 2 or 1
 		-- one row is kept for the count of the jobs that do not fit.
 		if #lines + need + (left > 1 and 1 or 0) > rows then
@@ -82,19 +132,19 @@ local function frame(now)
 		if job.command ~= nil and not titled then
 			name = "$ " .. name
 		end
-		local time = " · " .. elapsed(math.max(0, now - math.floor(job.started_ms / 1000)))
+		local time = options.elapsed and " · " .. elapsed(math.max(0, now - math.floor(job.started_ms / 1000))) or ""
 		if job.waiting then
 			add({
-				{ "● ", accent },
+				{ options.marks.waiting .. " ", accent },
 				{ name, strong },
 				{ time, muted },
-				{ " · " .. background_key() .. " to run in background", muted },
+				{ options.hint and not narrow and " · " .. background_key() .. " to run in background" or "", muted },
 			})
 			if titled then
 				add({ { "└ $ " .. job.command, muted } })
 			end
 		else
-			add({ { "○ ", muted }, { name }, { time, muted } })
+			add({ { options.marks.running .. " ", muted }, { name }, { time, muted } })
 		end
 		left = left - 1
 	end
@@ -124,7 +174,11 @@ local function draw()
 		state.region = nil
 	end
 	if not state.region then
-		state.region = wraith.regions.create({ slot = "activity", lines = lines, spans = spans })
+		local region = { slot = slots[options.position], lines = lines, spans = spans }
+		if options.position == "sidebar" then
+			region.width = options.width
+		end
+		state.region = wraith.regions.create(region)
 	end
 	if not state.timer then
 		-- the clock runs only while there is a time to count.
@@ -140,7 +194,11 @@ end
 local function running(data)
 	local found = {}
 	for _, job in ipairs(data.items or {}) do
-		if job.running and job.session == data.session and type(job.label) == "string" then
+		local wanted = options.commands
+		if agent_tools[job.tool] then
+			wanted = options.agents
+		end
+		if wanted and job.running and job.session == data.session and type(job.label) == "string" then
 			found[#found + 1] = job
 		end
 	end
@@ -156,8 +214,58 @@ local function running(data)
 	return found
 end
 
--- setup draws the running commands and agents of the conversation on screen above the prompt.
-function M.setup()
+-- configure takes the user's choices over the defaults and refuses what the strip cannot do.
+local function configure(given)
+	if given == nil or given == true then
+		return
+	end
+	assert(type(given) == "table", "tasks strip options are a table")
+	for name, value in pairs(given) do
+		assert(options[name] ~= nil, "unknown tasks strip option: " .. tostring(name))
+		if name == "position" then
+			assert(slots[value], "tasks strip position is prompt, sidebar, header or footer")
+		elseif name == "rows" then
+			assert(
+				type(value) == "number" and value >= 1 and value <= 6 and value % 1 == 0,
+				"tasks strip rows is 1 to 6"
+			)
+		elseif name == "width" then
+			assert(
+				type(value) == "number" and value >= 20 and value <= 120 and value % 1 == 0,
+				"tasks strip width is 20 to 120"
+			)
+		elseif name == "name_width" then
+			assert(
+				type(value) == "number" and value >= 8 and value <= 200 and value % 1 == 0,
+				"tasks strip name_width is 8 to 200"
+			)
+		elseif name == "marks" then
+			assert(type(value) == "table", "tasks strip marks is a table")
+			for mark, text in pairs(value) do
+				assert(options.marks[mark] ~= nil, "unknown tasks strip mark: " .. tostring(mark))
+				assert(
+					type(text) == "string" and #text > 0 and #text <= 16 and not text:find("%c"),
+					"a tasks strip mark is a short text"
+				)
+			end
+		else
+			assert(type(value) == "boolean", "tasks strip " .. name .. " is true or false")
+		end
+	end
+	for name, value in pairs(given) do
+		if name == "marks" then
+			for mark, text in pairs(value) do
+				options.marks[mark] = text
+			end
+		else
+			options[name] = value
+		end
+	end
+end
+
+-- setup draws the running commands and agents of the conversation on screen, above the prompt unless told otherwise.
+function M.setup(given)
+	configure(given)
 	wraith.events.on("jobs_changed", function(ctx)
 		state.jobs = running(ctx.data)
 		draw()

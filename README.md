@@ -36,6 +36,39 @@ require("shroud").setup({
 
 `strip = false` leaves the strip out instead.
 
+### where the strip is drawn and what it shows
+
+the strip is drawn whenever something runs, with no page to open. by default it takes up to six rows above the prompt and shows commands and agents alike. a table says otherwise:
+
+```lua
+require("shroud").setup({
+	{
+		"erdajt/tasks.wraith",
+		opts = {
+			strip = {
+				position = "prompt", -- prompt, sidebar, header or footer
+				rows = 6, -- the most rows it takes above the prompt, 1 to 6
+				width = 36, -- the columns of a sidebar, 20 to 120
+				name_width = 64, -- a longer name is cut
+				commands = true, -- show running commands
+				agents = true, -- show running agents and forks
+				elapsed = true, -- show how long each has run
+				hint = true, -- name the key that hands a waited command to the background
+				marks = { waiting = "●", running = "○" },
+			},
+		},
+	},
+})
+```
+
+| position | what it looks like |
+| --- | --- |
+| `prompt` | rows between the conversation and the prompt; the conversation gets them back when nothing runs |
+| `sidebar` | a column at the right edge of the conversation, one job per row |
+| `header`, `footer` | one line: the first three jobs side by side, then the count of the rest |
+
+an unknown option or a value out of range stops the package from loading, with a message that names it.
+
 ## install
 
 wraith ships this package and declares it to [shroud](https://github.com/erdajt/shroud.wraith) by default. to leave it out:
