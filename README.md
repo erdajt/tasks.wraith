@@ -20,7 +20,9 @@ a job is named by the title the assistant gave the command, by a tool call's nam
 | `task_search` | returns the lines of a job's output that match a literal or a regular expression, each with its number, with up to 10 lines of context before and after |
 | `task_stop` | stops a running job, a command or an agent, and says how it ended |
 
-each acts only on a job of the conversation that calls it. the id is the one a receipt, a result or a notification gave; its first six characters or more are enough, and the id of a conversation an agent tool started stands for that agent's job. output you chose to withhold from the assistant is never read, though such a job can still be stopped. a reply names the job, says how it stands, holds the lines the conversation has room for and gives the offset to ask for next.
+each acts only on a job of the conversation that calls it. the id is the one a receipt, a result or a notification gave; the assistant is shown its first eight characters, and six or more are enough. the session id an agent's report gives stands for that agent's job. output you chose to withhold from the assistant is never read, though such a job can still be stopped. wraith enforces both rules itself for any tool that is answered in place, and hands the tools output and job names with private values as references, which is also what a search matches against.
+
+a reply names the job, says how it stands, says which lines it holds and the offset to ask for next, and ends with the lines themselves: everything the tool says comes before the output, so no line of output can pass for the tool's words.
 
 the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read scan the lab · lines 1-80 of 412`. each call counts toward `execution.max_reads` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
 
@@ -52,7 +54,7 @@ require("shroud").setup({
 })
 ```
 
-requires wraith host api 2. the strip needs `wraith.capabilities.activity_region` and `wraith.capabilities.job_event_labels`; the tools need `tool_inline` and `job_stop`, and are left out on a wraith without them, which reads and stops jobs itself.
+requires wraith host api 2. the strip needs `wraith.capabilities.activity_region` and `wraith.capabilities.job_event_labels`; the tools need `tool_inline`, `job_stop` and `assistant_queries`, and are left out on a wraith without them.
 
 ## development
 
@@ -62,6 +64,6 @@ format lua with [stylua](https://github.com/JohnnyMorganz/StyLua) 2.6.0 using th
 stylua --check --verify lua
 ```
 
-wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, and each tool against running, finished and withheld jobs.
+wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, reads and searches of finished, running and withheld jobs, and a stop.
 
 licensed under [gnu gpl v3](LICENSE).

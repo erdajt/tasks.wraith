@@ -1,8 +1,5 @@
 local M = {}
 
--- what a reply needs beside its lines: the lines that say which job it is and how much of its output this is.
-local overhead = 320
-
 local stoppers = {
 	user = "the user",
 	model = "the assistant",
@@ -19,10 +16,30 @@ local id = {
 
 local limit = {
 	type = "integer",
-	minimum = 0,
+	minimum = 1,
 	maximum = 200,
 	description = "how many lines to return; 80 when omitted",
 }
+
+-- clip shortens text to a number of characters without splitting one.
+local function clip(text, most)
+	local characters = {}
+	for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+		characters[#characters + 1] = character
+		if #characters > most then
+			return table.concat(characters, "", 1, most - 1) .. "…"
+		end
+	end
+	return text
+end
+
+-- count writes a number with its noun, singular for one.
+local function count(number, noun)
+	if number == 1 then
+		return "1 " .. noun
+	end
+	return number .. " " .. noun .. "s"
+end
 
 -- elapsed writes a running time the way a person would say it.
 local function elapsed(ms)
@@ -31,7 +48,7 @@ local function elapsed(ms)
 	end
 	local seconds = ms / 1000
 	if seconds < 60 then
-		return string.format("%.1fs", seconds)
+		return string.format("%.1fs", math.floor(seconds * 10) / 10)
 	end
 	if seconds < 3600 then
 		return string.format("%dm%02ds", math.floor(seconds / 60), math.floor(seconds % 60))
@@ -56,25 +73,19 @@ local function outcome(record, ms)
 		text = text .. " · " .. elapsed(ms)
 	end
 	if record.error and record.error ~= "" then
-		text = text .. "\nerror: " .. record.error
+		text = text .. "\nerror: " .. clip(record.error:gsub("%s+", " "), 240)
 	end
 	return text
 end
 
 -- name is what a job is called on a row: its label, short enough to leave room for what was read.
+-- the host hands a tool the label with private values already written as references, so a cut cannot split one.
 local function name(record)
 	local label = record.label
 	if type(label) ~= "string" or label == "" then
 		return "job " .. record.id:sub(1, 8)
 	end
-	local characters = {}
-	for character in label:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-		characters[#characters + 1] = character
-	end
-	if #characters > 44 then
-		return table.concat(characters, "", 1, 43) .. "…"
-	end
-	return label
+	return clip(label, 44)
 end
 
 -- head begins a reply with the job it is about and how the job stands.
@@ -90,81 +101,114 @@ local function head(record, ms)
 	return text .. outcome(record, ms)
 end
 
--- fit keeps the lines the conversation has room for and says where the next call starts.
-local function fit(page, budget)
-	local room, size, lines = math.max(64, budget - overhead), 0, {}
-	local next = page.next
+-- the longest the lines a reply writes about its output can get, beside the head and the output itself.
+local account = 360
+
+-- fit keeps the lines the reply has room for and says where the next call starts. numbered says whether each
+-- line is written with its number. a line that no reply of this size can hold is named and passed over, so the
+-- next call still moves on.
+local function fit(page, room, numbered)
+	local size, lines, following = 0, {}, page.next
 	for _, line in ipairs(page.lines or {}) do
 		local text = line.text
-		if #text + 12 > room then
-			text = "[line too long to return]"
+		local prefix = numbered and #tostring(line.line) + 2 or 0
+		if prefix + #text + 1 > room then
+			text = "[this line is left out: its " .. #text .. " bytes are more than one reply can hold here]"
 		end
-		size = size + #text + 12
-		if size > room then
-			next = line.line
+		size = size + prefix + #text + 1
+		if size > room and #lines > 0 then
+			following = line.line
 			break
 		end
 		lines[#lines + 1] = { line = line.line, text = text }
 	end
-	return lines, next
+	return lines, following
 end
 
--- render writes a page of a job's output: which lines these are, then the lines. a read returns them as they
--- were written; a search numbers each one, because its lines are not consecutive.
-local function render(record, page, search, budget)
+-- render writes a page of a job's output. everything the tool itself says comes first, in the lines up to the
+-- colon, and the output follows to the end of the reply, so no line of output can pass for the tool's words.
+local function render(record, page, search, budget, from)
 	local stats = page.stats
 	local so = running(record) and " so far" or ""
-	local lines, next = fit(page, budget)
+	local top = head(record, stats.elapsed_ms)
 	local total = math.max(stats.last_line or 0, stats.retained_lines or 0)
+	local stored = stats.retained_lines or total
+	local gap = page.capture_truncated
+	-- lines that follow one another are written as they are; a search, or a read across lines the capture did
+	-- not keep, writes each line with its number.
+	local all = page.lines or {}
+	local consecutive = #all > 0 and all[#all].line - all[1].line + 1 == #all
+	local numbered = search or not consecutive
+	local lines, following = fit(page, budget - #top - account, numbered)
 	if #lines > 0 then
 		-- a page from before the last line was recorded still never claims fewer lines than it shows.
 		total = math.max(total, lines[#lines].line)
 	end
-	local text, summary = head(record, stats.elapsed_ms), nil
 	local verb = search and "searched " or "read "
-	if #lines == 0 and search then
-		text = text .. string.format("\nno line matches in the %d lines of output%s", total, so)
+	local text, summary
+	local searched = count(total, "line") .. " of output" .. so
+	if gap and stored < total then
+		searched = "the " .. count(stored, "stored line") .. " of " .. total .. so
+	end
+	if #lines == 0 and total == 0 and (stats.observed_bytes or 0) > 0 and running(record) then
+		text = string.format(
+			"output: no complete line yet; %d bytes were written without a line end, as a prompt or a progress bar does",
+			stats.observed_bytes
+		)
+		summary = verb .. name(record) .. " · no complete line yet"
+	elseif #lines == 0 and search and (stats.matched_lines or 0) > 0 then
+		text = string.format(
+			"no line matches at or after line %d; %s before it in %s",
+			from,
+			count(stats.matched_lines, "line") .. (stats.matched_lines == 1 and " matches" or " match"),
+			searched
+		)
+		summary = verb .. name(record) .. " · no matching lines from line " .. from
+	elseif #lines == 0 and search then
+		text = "no line matches in " .. searched
 		summary = verb .. name(record) .. " · no matching lines"
 	elseif #lines == 0 and total == 0 then
-		text = text .. "\noutput: none" .. so
+		text = "output: none" .. so
 		summary = verb .. name(record) .. " · no output" .. so
 	elseif #lines == 0 then
-		text = text .. string.format("\nno lines at this offset: the output has %d lines%s", total, so)
+		text = string.format("no lines at this offset: the output has %s%s", count(total, "line"), so)
 		summary = verb .. name(record) .. " · no lines at this offset"
 	elseif search then
-		text = text
-			.. string.format(
-				"\n%d matching lines in %d lines of output%s; each line below starts with its number:",
-				stats.matched_lines,
-				total,
-				so
-			)
-		for _, line in ipairs(lines) do
-			text = text .. "\n" .. line.line .. ": " .. line.text
-		end
-		summary = verb .. name(record) .. " · " .. stats.matched_lines .. " matching lines"
+		text = count(stats.matched_lines, "matching line") .. " in " .. searched
+		summary = verb .. name(record) .. " · " .. count(stats.matched_lines, "matching line")
 	else
 		local held = "lines " .. lines[1].line .. "-" .. lines[#lines].line
 		if #lines == 1 then
 			held = "line " .. lines[1].line
+		elseif not consecutive then
+			held = count(#lines, "line") .. " between line " .. lines[1].line .. " and line " .. lines[#lines].line
 		end
-		text = text .. string.format("\n%s of %d%s:", held, total, so)
-		for _, line in ipairs(lines) do
-			text = text .. "\n" .. line.text
-		end
+		text = held .. " of " .. total .. so
 		summary = verb .. name(record) .. " · " .. held .. " of " .. total
 	end
-	if next and next ~= 0 then
-		text = text .. "\nmore follows: repeat the call with offset " .. next
+	if following and following ~= 0 then
+		text = text .. "; more follows: repeat the call with offset " .. following
 	end
-	if page.capture_truncated then
+	if gap then
 		text = text
-			.. "\nthe capture kept only the start and the end of this output; lines between them were not stored"
+			.. "\nthe capture kept only the start and the end of this output; the lines between them were not stored"
+	end
+	if #lines > 0 then
+		if numbered then
+			text = text .. "\neach line below starts with its number"
+			if search then
+				text = text .. ", lines of context included"
+			end
+		end
+		text = text .. ":"
+		for _, line in ipairs(lines) do
+			text = text .. "\n" .. (numbered and line.line .. ": " or "") .. line.text
+		end
 	end
 	if running(record) then
 		summary = summary .. " · running"
 	end
-	return { text = text, summary = summary }
+	return { text = top .. "\n" .. text, summary = summary }
 end
 
 -- refused answers a call with why the host would not serve it.
@@ -174,6 +218,14 @@ local function refused(call, result)
 		message = result.error.message
 	end
 	wraith.invocation.fail(call, message)
+end
+
+-- ask makes a host query and answers the call with the reason if the host will not take it.
+local function ask(call, query, options, done)
+	local ok, problem = pcall(query, options, done)
+	if not ok then
+		wraith.invocation.fail(call, (tostring(problem):gsub("^.-:%d+: ", "")))
+	end
 end
 
 -- read answers task_output and task_search: one page of a job's output, never output the user withheld.
@@ -194,23 +246,27 @@ local function read(ctx, search)
 	end
 	local function serve(from)
 		query.from = from
-		wraith.jobs.output(query, function(done)
+		ask(call, wraith.jobs.output, query, function(done)
 			local result = done.data
 			if not result.ok then
 				return refused(call, result)
 			end
 			local record = result.result.record
+			-- the host refuses withheld output to a tool; this is the same rule, kept where the reply is written.
 			if not record.share_output or record.output_hidden then
 				return wraith.invocation.fail(call, "output withheld by user")
 			end
-			wraith.invocation.finish(call, render(record, result.result.page, search, ctx.data.budget))
+			wraith.invocation.finish(
+				call,
+				render(record, result.result.page, search, ctx.data.budget, math.max(1, from))
+			)
 		end)
 	end
 	if query.from >= 0 then
 		return serve(query.from)
 	end
 	-- a negative offset counts back from the end, which is known only once the output has been read.
-	wraith.jobs.output({ id = query.id, session = query.session, limit = 1 }, function(done)
+	ask(call, wraith.jobs.output, { id = query.id, session = query.session, limit = 1 }, function(done)
 		local result = done.data
 		if not result.ok then
 			return refused(call, result)
@@ -223,7 +279,7 @@ end
 -- stop answers task_stop once the job has ended, so the reply says how.
 local function stop(ctx)
 	local call = ctx.invocation.id
-	wraith.jobs.stop({ id = ctx.data.arguments.id, session = ctx.data.session }, function(done)
+	ask(call, wraith.jobs.stop, { id = ctx.data.arguments.id, session = ctx.data.session }, function(done)
 		local result = done.data
 		if not result.ok then
 			return refused(call, result)
@@ -235,6 +291,10 @@ local function stop(ctx)
 		elseif running(record) then
 			text = "asked to stop; the job has not ended yet, and its notification says how it ends\n" .. head(record)
 			summary = "stopping " .. name(record)
+		elseif record.status ~= "cancelled" then
+			-- the stop was asked for, but the job got to its own end first.
+			text = "asked to stop, but the job ended by itself first\n" .. head(record)
+			summary = name(record) .. " · ended by itself"
 		else
 			text = "stopped\n" .. head(record)
 			summary = "stopped " .. name(record)
@@ -252,7 +312,8 @@ function M.setup()
 			.. "counts back from the last line, so -20 reads the last 20 lines. The reply says which lines it "
 			.. "holds and, when more follows, the offset to ask for next. Reading a running job does not make it "
 			.. "finish sooner and its notification arrives by itself, so never read in a loop to wait. Output the "
-			.. "user withheld cannot be read. The id may also be the conversation id of an agent you started.",
+			.. "user withheld cannot be read. An agent you started can also be named by the session id its "
+			.. "report gives.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -274,10 +335,12 @@ function M.setup()
 	})
 	wraith.tools.register("task_search", {
 		description = "Search a job's output for text and get the matching lines, each with its line number. "
-			.. "pattern is literal text unless regex is true. before and after add 0-10 lines of context around "
-			.. "each match; offset and limit page through the output as in task_output. Prefer it to reading a "
-			.. "long output page by page. Private values appear as wraith::NAME references, and a pattern may "
-			.. "use them.",
+			.. "pattern is literal text unless regex is true; a regex uses RE2 syntax, without lookaround or "
+			.. "backreferences. before and after add 0-10 lines of context around each match. offset starts "
+			.. "the search at that line number and limit caps the lines returned; the reply gives the offset to "
+			.. "ask for when more follows. Prefer it to reading a long output page by page. Private values "
+			.. "appear as wraith::NAME references in the output; search for the reference, since the value "
+			.. "itself is not there to match.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -285,7 +348,7 @@ function M.setup()
 			required = { "id", "pattern" },
 			properties = {
 				id = id,
-				pattern = { type = "string", minLength = 1, maxLength = 4096 },
+				pattern = { type = "string", minLength = 1, maxLength = 1024 },
 				regex = { type = "boolean" },
 				ignore_case = { type = "boolean" },
 				before = { type = "integer", minimum = 0, maximum = 10 },
@@ -300,8 +363,8 @@ function M.setup()
 	})
 	wraith.tools.register("task_stop", {
 		description = "Stop a running job of this conversation by its id: a background command, or an agent "
-			.. "you started. The reply says how the job ended. A job whose output the user withheld can still "
-			.. "be stopped.",
+			.. "you started. The reply says whether the stop ended the job and how the job ended. A job whose "
+			.. "output the user withheld can still be stopped.",
 		inline = true,
 		parameters = {
 			type = "object",

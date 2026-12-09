@@ -12,8 +12,14 @@ function M.setup(options)
 		)
 		require("wraith.tasks.strip").setup()
 	end
-	-- an older wraith reads and stops jobs itself, under the same tool names.
-	if options.tools ~= false and capabilities.tool_inline and capabilities.job_stop then
+	-- an older wraith reads and stops jobs itself, under the same tool names. the tools need a wraith that
+	-- holds what they read to what the assistant may read.
+	if
+		options.tools ~= false
+		and capabilities.tool_inline
+		and capabilities.job_stop
+		and capabilities.assistant_queries
+	then
 		require("wraith.tasks.tools").setup()
 	end
 end
