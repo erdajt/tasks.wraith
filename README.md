@@ -113,7 +113,7 @@ require("shroud").setup({
 | --- | --- |
 | `prompt` | rows between the conversation and the prompt; the conversation gets them back when nothing runs |
 | `sidebar` | a column at the right edge of the conversation, one job per row |
-| `header`, `footer` | one line: the first three jobs side by side, then the count of the rest |
+| `header`, `footer` | one line: the first three jobs side by side, then the count of the rest. the line is one place shared with whatever else draws there, such as the status line: the strip has it while something runs and gives it back after |
 
 an unknown option or a value out of range stops the package from loading, with a message that names it.
 
