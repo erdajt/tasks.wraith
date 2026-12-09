@@ -11,7 +11,11 @@ local options = {
 	width = 36,
 	-- a name longer than this is cut, so the time beside it stays on screen.
 	name_width = 64,
+	-- the command a turn waits on.
 	commands = true,
+	-- commands already in the background are not the user's to wait for, so they are left to the page of jobs:
+	-- "count" says how many in one row, "rows" gives each its own.
+	background = false,
 	agents = true,
 	elapsed = true,
 	hint = true,
@@ -27,7 +31,7 @@ local accent = { foreground = "accent" }
 local muted = { foreground = "muted" }
 local strong = { bold = true }
 
-local state = { jobs = {}, region = nil, timer = nil }
+local state = { jobs = {}, hidden = 0, tips = true, region = nil, timer = nil }
 
 -- characters splits text into its characters: spans are placed by character, not by byte.
 local function characters(text)
@@ -106,8 +110,8 @@ local function frame(now)
 			end
 			shown = shown + 1
 		end
-		if #state.jobs > shown then
-			parts[#parts + 1] = { "  +" .. (#state.jobs - shown), muted }
+		if #state.jobs + state.hidden > shown then
+			parts[#parts + 1] = { "  +" .. (#state.jobs + state.hidden - shown), muted }
 		end
 		add(parts)
 		return lines, spans
@@ -138,7 +142,14 @@ local function frame(now)
 				{ options.marks.waiting .. " ", accent },
 				{ name, strong },
 				{ time, muted },
-				{ options.hint and not narrow and " · " .. background_key() .. " to run in background" or "", muted },
+				{
+					options.hint
+							and state.tips
+							and not narrow
+							and " · " .. background_key() .. " to run in background"
+						or "",
+					muted,
+				},
 			})
 			if titled then
 				add({ { "└ $ " .. job.command, muted } })
@@ -149,14 +160,18 @@ local function frame(now)
 		left = left - 1
 	end
 	if left > 0 then
-		add({ { "… " .. left .. " more running · /jobs", muted } })
+		add({ { "… " .. left .. " more running" .. (state.tips and " · /jobs" or ""), muted } })
+	end
+	if state.hidden > 0 and #lines < rows then
+		local said = state.hidden == 1 and "1 command in background" or state.hidden .. " commands in background"
+		add({ { options.marks.running .. " ", muted }, { said .. (state.tips and " · /jobs" or ""), muted } })
 	end
 	return lines, spans
 end
 
 -- draw shows the strip while something runs and gives its rows back to the conversation when nothing does.
 local function draw()
-	if #state.jobs == 0 then
+	if #state.jobs == 0 and state.hidden == 0 then
 		if state.region then
 			pcall(wraith.regions.delete, state.region)
 			state.region = nil
@@ -183,7 +198,7 @@ local function draw()
 	if not state.timer then
 		-- the clock runs only while there is a time to count.
 		state.timer = wraith.timer.start(1000, function()
-			if state.timer and #state.jobs > 0 then
+			if state.timer and #state.jobs + state.hidden > 0 then
 				draw()
 			end
 		end, { repeat_ms = 1000 })
@@ -193,13 +208,22 @@ end
 -- running keeps the jobs of the conversation on screen that still run: the one a turn waits on first, then the oldest.
 local function running(data)
 	local found = {}
+	state.hidden = 0
 	for _, job in ipairs(data.items or {}) do
-		local wanted = options.commands
-		if agent_tools[job.tool] then
-			wanted = options.agents
-		end
-		if wanted and job.running and job.session == data.session and type(job.label) == "string" then
-			found[#found + 1] = job
+		if job.running and job.session == data.session and type(job.label) == "string" then
+			local wanted = options.commands
+			if agent_tools[job.tool] then
+				wanted = options.agents
+			elseif not job.waiting then
+				-- a command already in the background is not the one in front of the user any more.
+				wanted = options.background == "rows"
+				if options.background == "count" then
+					state.hidden = state.hidden + 1
+				end
+			end
+			if wanted then
+				found[#found + 1] = job
+			end
 		end
 	end
 	table.sort(found, function(left, right)
@@ -248,6 +272,11 @@ local function configure(given)
 					"a tasks strip mark is a short text"
 				)
 			end
+		elseif name == "background" then
+			assert(
+				value == "count" or value == "rows" or value == false,
+				'tasks strip background is "count", "rows" or false'
+			)
 		else
 			assert(type(value) == "boolean", "tasks strip " .. name .. " is true or false")
 		end
@@ -267,6 +296,8 @@ end
 function M.setup(given)
 	configure(given)
 	wraith.events.on("jobs_changed", function(ctx)
+		-- with the user's tips off the strip names no key.
+		state.tips = not ctx.status or ctx.status.tips ~= false
 		state.jobs = running(ctx.data)
 		draw()
 	end)

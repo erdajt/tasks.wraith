@@ -1,6 +1,6 @@
 # tasks
 
-what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, and the tools the assistant reads and stops a job with.
+what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, a page that manages it, and the tools the assistant reads and stops a job with.
 
 ## the strip
 
@@ -10,7 +10,53 @@ what runs in a wraith conversation, for you and for the assistant: a strip above
 ○ agent · check other ports · 1m 04s
 ```
 
-a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every other job has one row. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs. `/jobs` opens the full list with output.
+a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every running agent has one row. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs.
+
+a command that has ended is gone from the strip, and so is one that runs in the background: once it is handed over it is no longer yours to wait for, and the page of jobs is where it is found. the key is named only beside a command a turn still waits on, and not at all with wraith's `tips` setting off.
+
+## the page of jobs
+
+`alt+j`, or `/jobs`, opens one window in the middle of the screen with every command and agent that runs, in whichever conversation, and the ones that ended last. the same key closes it, and so does opening a shell.
+
+```
+● scan the lab  running 12s · the assistant waits for it
+○ sweep the range  running 4m 10s · background
+○ agent · check other ports  running 1m 04s · background
+
+✓ list the hosts  completed · exit 0
+✗ fetch the banner  failed · exit 7
+```
+
+the cursor moves as it does in any buffer: `j`, `k`, `gg`, `G`, `/` to search. on the row under it:
+
+| key | what it does |
+| --- | --- |
+| `enter` | opens the job's output |
+| `f` | opens the output and follows it as it is written, until a key moves the cursor |
+| `e` | opens the output in your editor |
+| `x` | stops the job, and the page stays open |
+| `b` | hands the command a turn waits on to the background |
+| `r` | reads the list again |
+| `q` | closes the page |
+
+```lua
+require("shroud").setup({
+	{
+		"erdajt/tasks.wraith",
+		opts = {
+			key = "<A-j>", -- the key that opens and closes the page; false for none
+			page = {
+				width = 88,
+				height = 20,
+				recent = 8, -- how many ended jobs are listed, 0 to 50
+				keys = { output = "<CR>", follow = "f", editor = "e", stop = "x", background = "b", refresh = "r", close = "q" },
+			},
+		},
+	},
+})
+```
+
+`page = false` keeps wraith's own list under `/jobs`. a key set to `false` in `keys` is left unbound.
 
 ## the tools
 
@@ -34,11 +80,11 @@ require("shroud").setup({
 })
 ```
 
-`strip = false` leaves the strip out instead.
+`strip = false` leaves the strip out instead, and `page = false` the page.
 
 ### where the strip is drawn and what it shows
 
-the strip is drawn whenever something runs, with no page to open. by default it takes up to six rows above the prompt and shows commands and agents alike. a table says otherwise:
+the strip is drawn whenever a turn waits on a command or an agent works, with no page to open. by default it takes up to six rows above the prompt. a table says otherwise:
 
 ```lua
 require("shroud").setup({
@@ -50,7 +96,8 @@ require("shroud").setup({
 				rows = 6, -- the most rows it takes above the prompt, 1 to 6
 				width = 36, -- the columns of a sidebar, 20 to 120
 				name_width = 64, -- a longer name is cut
-				commands = true, -- show running commands
+				commands = true, -- show the command a turn waits on
+				background = false, -- commands in the background: false, "count" for one row that counts them, "rows" for a row each
 				agents = true, -- show running agents and forks
 				elapsed = true, -- show how long each has run
 				hint = true, -- name the key that hands a waited command to the background
@@ -97,6 +144,6 @@ format lua with [stylua](https://github.com/JohnnyMorganz/StyLua) 2.6.0 using th
 stylua --check --verify lua
 ```
 
-wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, reads and searches of finished, running and withheld jobs, and a stop.
+wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, the page of jobs, reads and searches of finished, running and withheld jobs, and a stop.
 
 licensed under [gnu gpl v3](LICENSE).
