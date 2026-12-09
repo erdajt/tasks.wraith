@@ -38,10 +38,12 @@ function M.new(options)
 	options = options or {}
 	for key in pairs(options) do
 		assert(
-			key == "keys" or key == "width" or key == "height" or key == "recent",
+			key == "keys" or key == "width" or key == "height" or key == "recent" or key == "hints",
 			"unknown tasks page option: " .. tostring(key)
 		)
 	end
+	local hints = options.hints == nil or options.hints
+	assert(hints == true or hints == false or hints == "tips", 'tasks page hints is true, false or "tips"')
 
 	local keys = {
 		output = "<CR>",
@@ -205,7 +207,7 @@ function M.new(options)
 		if not status then
 			return
 		end
-		tips = status.tips ~= false
+		tips = hints == true or hints == "tips" and status.tips ~= false
 		names = {}
 		for _, agent in ipairs(status.agents or {}) do
 			names[agent.id] = agent.name

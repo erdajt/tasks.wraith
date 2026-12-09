@@ -18,7 +18,7 @@ local options = {
 	background = false,
 	agents = true,
 	elapsed = true,
-	hint = true,
+	hints = true,
 	marks = { waiting = "●", running = "○" },
 }
 
@@ -143,11 +143,7 @@ local function frame(now)
 				{ name, strong },
 				{ time, muted },
 				{
-					options.hint
-							and state.tips
-							and not narrow
-							and " · " .. background_key() .. " to run in background"
-						or "",
+					state.tips and not narrow and " · " .. background_key() .. " to run in background" or "",
 					muted,
 				},
 			})
@@ -272,6 +268,8 @@ local function configure(given)
 					"a tasks strip mark is a short text"
 				)
 			end
+		elseif name == "hints" then
+			assert(value == true or value == false or value == "tips", 'tasks strip hints is true, false or "tips"')
 		elseif name == "background" then
 			assert(
 				value == "count" or value == "rows" or value == false,
@@ -296,8 +294,7 @@ end
 function M.setup(given)
 	configure(given)
 	wraith.events.on("jobs_changed", function(ctx)
-		-- with the user's tips off the strip names no key.
-		state.tips = not ctx.status or ctx.status.tips ~= false
+		state.tips = options.hints == true or options.hints == "tips" and (not ctx.status or ctx.status.tips ~= false)
 		state.jobs = running(ctx.data)
 		draw()
 	end)

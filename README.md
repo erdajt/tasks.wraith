@@ -12,7 +12,7 @@ what runs in a wraith conversation, for you and for the assistant: a strip above
 
 a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every running agent has one row. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs.
 
-a command that has ended is gone from the strip, and so is one that runs in the background: once it is handed over it is no longer yours to wait for, and the page of jobs is where it is found. the key is named only beside a command a turn still waits on, and not at all with wraith's `tips` setting off.
+a command that has ended is gone from the strip, and so is one that runs in the background: once it is handed over it is no longer yours to wait for, and the page of jobs is where it is found. the key is named only beside a command a turn still waits on. `hints = false` names no key in the strip or on the page, and `hints = "tips"` names them only while wraith's `tips` setting is on.
 
 ## the page of jobs
 
@@ -50,6 +50,7 @@ require("shroud").setup({
 				height = 20,
 				recent = 8, -- how many ended jobs are listed, 0 to 50
 				keys = { output = "<CR>", follow = "f", editor = "e", stop = "x", background = "b", refresh = "r", close = "q" },
+				hints = true, -- the row that names the keys; false for none, "tips" to follow wraith's tips setting
 			},
 		},
 	},
@@ -100,7 +101,7 @@ require("shroud").setup({
 				background = false, -- commands in the background: false, "count" for one row that counts them, "rows" for a row each
 				agents = true, -- show running agents and forks
 				elapsed = true, -- show how long each has run
-				hint = true, -- name the key that hands a waited command to the background
+				hints = true, -- name the key that hands a waited command to the background, and /jobs; false, or "tips"
 				marks = { waiting = "●", running = "○" },
 			},
 		},
