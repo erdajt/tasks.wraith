@@ -333,8 +333,8 @@ function M.new(options)
 		end
 		window = wraith.windows.open(buffer, place)
 		if not timer then
+			-- a page closed by the user or by a shell that opened over it stops counting.
 			timer = wraith.timer.start(1000, function(tick)
-				-- a page closed by the user or by a shell that opened over it stops counting.
 				if not shown() then
 					window = nil
 					rest()
@@ -344,7 +344,6 @@ function M.new(options)
 				draw()
 			end, { repeat_ms = 1000 })
 		end
-		-- what ended is asked for last: the window is there before the answer is.
 		read()
 	end
 

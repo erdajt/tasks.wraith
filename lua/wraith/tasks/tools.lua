@@ -125,27 +125,25 @@ local function fit(page, room, numbered)
 	return lines, following
 end
 
--- render writes a page of a job's output. everything the tool itself says comes first, in the lines up to the
--- colon, and the output follows to the end of the reply, so no line of output can pass for the tool's words.
--- from is the line a search started at, and context says whether it asked for lines around each match.
+-- render writes a page of a job's output: the tool's own words come first, up to the colon, and the output
+-- follows to the end of the reply, so no line of output can pass for the tool's words. lines that follow one
+-- another are written as they are; a search or a gap writes each line with its number.
 local function render(record, page, search, budget, from, context)
 	local stats = page.stats
 	local so = running(record) and " so far" or ""
 	local top = head(record, stats.elapsed_ms)
 	local gap = page.capture_truncated
-	-- lines that follow one another are written as they are; a search, or a read across lines the capture did
-	-- not keep, writes each line with its number.
 	local all = page.lines or {}
 	local numbered = search or not (#all > 0 and all[#all].line - all[1].line + 1 == #all)
 	local verb = search and "searched " or "read "
 
 	-- compose writes the reply for a given room for output, and reports how long its own words came to.
+	-- a page from before the last line was recorded still never claims fewer lines than it shows.
 	local function compose(room)
 		local lines, following = fit(page, room, numbered)
 		local total = math.max(stats.last_line or 0, stats.retained_lines or 0)
 		local stored = stats.retained_lines or total
 		if #lines > 0 then
-			-- a page from before the last line was recorded still never claims fewer lines than it shows.
 			total = math.max(total, lines[#lines].line)
 		end
 		local searched = count(total, "line") .. " of output" .. so
@@ -215,7 +213,6 @@ local function render(record, page, search, budget, from, context)
 		return text, summary, said
 	end
 
-	-- the first pass leaves the most its own words can take; the second gives the output what they left over.
 	local text, summary, said = compose(budget - #top - account)
 	if said + 48 < account then
 		text, summary = compose(budget - #top - said - 48)
@@ -258,13 +255,13 @@ local function read(ctx, search)
 	end
 	local function serve(from)
 		query.from = from
+		-- the host refuses withheld output to a tool; this is the same rule, kept where the reply is written.
 		ask(call, wraith.jobs.output, query, function(done)
 			local result = done.data
 			if not result.ok then
 				return refused(call, result)
 			end
 			local record = result.result.record
-			-- the host refuses withheld output to a tool; this is the same rule, kept where the reply is written.
 			if not record.share_output or record.output_hidden then
 				return wraith.invocation.fail(call, "output withheld by user")
 			end
@@ -311,7 +308,6 @@ local function stop(ctx)
 			text = "asked to stop; the job has not ended yet, and its notification says how it ends\n" .. head(record)
 			summary = "stopping " .. name(record)
 		elseif record.status ~= "cancelled" then
-			-- the stop was asked for, but the job got to its own end first.
 			text = "asked to stop, but the job ended by itself first\n" .. head(record)
 			summary = name(record) .. " · ended by itself"
 		else

@@ -3,18 +3,11 @@ local M = {}
 -- what the strip does unless it is told otherwise: up to six rows between the conversation and the prompt,
 -- commands and agents alike, each with its time.
 local options = {
-	-- prompt: rows above the prompt. sidebar: a column at the right edge. header, footer: one line.
 	position = "prompt",
-	-- the strip never takes more rows than this.
 	rows = 6,
-	-- the columns a sidebar takes.
 	width = 36,
-	-- a name longer than this is cut, so the time beside it stays on screen.
 	name_width = 64,
-	-- the command a turn waits on.
 	commands = true,
-	-- commands already in the background are not the user's to wait for, so they are left to the page of jobs:
-	-- "count" says how many in one row, "rows" gives each its own.
 	background = false,
 	agents = true,
 	elapsed = true,
@@ -91,7 +84,6 @@ local function frame(now)
 	end
 
 	if options.position == "header" or options.position == "footer" then
-		-- one line has room for what runs side by side: the first few, then the count of the rest.
 		local parts, shown = {}, 0
 		for _, job in ipairs(state.jobs) do
 			if shown == 3 then
@@ -120,15 +112,12 @@ local function frame(now)
 	local rows, name_width = options.rows, options.name_width
 	local narrow = options.position == "sidebar"
 	if narrow then
-		-- a column has the height of the conversation, and no room for a long name beside its time.
 		rows, name_width = 40, math.max(8, options.width - 12)
 	end
 	local left = #state.jobs
 	for _, job in ipairs(state.jobs) do
-		-- a command the assistant gave a title has the command itself on a row of its own while the turn waits on it.
 		local titled = job.command ~= nil and job.command ~= job.label and not narrow
 		local need = job.waiting and titled and 2 or 1
-		-- one row is kept for the count of the jobs that do not fit.
 		if #lines + need + (left > 1 and 1 or 0) > rows then
 			break
 		end
@@ -166,6 +155,7 @@ local function frame(now)
 end
 
 -- draw shows the strip while something runs and gives its rows back to the conversation when nothing does.
+-- a region the host took back, as a reload does, is drawn anew.
 local function draw()
 	if #state.jobs == 0 and state.hidden == 0 then
 		if state.region then
@@ -180,7 +170,6 @@ local function draw()
 		return
 	end
 	local lines, spans = frame(os.time())
-	-- a region the host took back, as a reload does, is drawn anew.
 	if state.region and not pcall(wraith.regions.set, state.region, { lines = lines, spans = spans }) then
 		state.region = nil
 	end
@@ -211,7 +200,6 @@ local function running(data)
 			if agent_tools[job.tool] then
 				wanted = options.agents
 			elseif not job.waiting then
-				-- a command already in the background is not the one in front of the user any more.
 				wanted = options.background == "rows"
 				if options.background == "count" then
 					state.hidden = state.hidden + 1

@@ -1,9 +1,8 @@
 local M = {}
 
 -- setup draws what runs above the prompt and gives the assistant the tools that read and stop a job.
--- pass { strip = false }, { tools = false } or { page = false } to leave one out, { strip = { ... } } to say
--- where the strip is drawn and what it shows, { page = { ... } } to shape the page of jobs, and
--- { key = "<A-j>" } for the key that opens it (false for none).
+-- an older wraith reads and stops jobs itself, under the same tool names: the tools need a wraith that
+-- holds what they read to what the assistant may read.
 function M.setup(options)
 	options = options or {}
 	local capabilities = wraith.capabilities
@@ -15,7 +14,6 @@ function M.setup(options)
 	end
 	local key = options.key == nil and "<A-j>" or options.key
 	assert(key == false or type(key) == "string" and #key > 0 and #key <= 128, "tasks key is a key sequence or false")
-	-- the page of jobs: what runs and what ended, to open, follow, stop or hand to the background.
 	if options.page ~= false and capabilities.windows and capabilities.workspace_queries and capabilities.status then
 		local page = require("wraith.tasks.page").new(options.page ~= true and options.page or nil)
 		wraith.events.on("jobs_changed", page.jobs)
@@ -38,8 +36,6 @@ function M.setup(options)
 		)
 		require("wraith.tasks.strip").setup(options.strip)
 	end
-	-- an older wraith reads and stops jobs itself, under the same tool names. the tools need a wraith that
-	-- holds what they read to what the assistant may read.
 	if
 		options.tools ~= false
 		and capabilities.tool_inline
