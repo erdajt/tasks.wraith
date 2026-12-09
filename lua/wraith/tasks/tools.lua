@@ -127,86 +127,98 @@ end
 
 -- render writes a page of a job's output. everything the tool itself says comes first, in the lines up to the
 -- colon, and the output follows to the end of the reply, so no line of output can pass for the tool's words.
-local function render(record, page, search, budget, from)
+-- from is the line a search started at, and context says whether it asked for lines around each match.
+local function render(record, page, search, budget, from, context)
 	local stats = page.stats
 	local so = running(record) and " so far" or ""
 	local top = head(record, stats.elapsed_ms)
-	local total = math.max(stats.last_line or 0, stats.retained_lines or 0)
-	local stored = stats.retained_lines or total
 	local gap = page.capture_truncated
 	-- lines that follow one another are written as they are; a search, or a read across lines the capture did
 	-- not keep, writes each line with its number.
 	local all = page.lines or {}
-	local consecutive = #all > 0 and all[#all].line - all[1].line + 1 == #all
-	local numbered = search or not consecutive
-	local lines, following = fit(page, budget - #top - account, numbered)
-	if #lines > 0 then
-		-- a page from before the last line was recorded still never claims fewer lines than it shows.
-		total = math.max(total, lines[#lines].line)
-	end
+	local numbered = search or not (#all > 0 and all[#all].line - all[1].line + 1 == #all)
 	local verb = search and "searched " or "read "
-	local text, summary
-	local searched = count(total, "line") .. " of output" .. so
-	if gap and stored < total then
-		searched = "the " .. count(stored, "stored line") .. " of " .. total .. so
-	end
-	if #lines == 0 and total == 0 and (stats.observed_bytes or 0) > 0 and running(record) then
-		text = string.format(
-			"output: no complete line yet; %d bytes were written without a line end, as a prompt or a progress bar does",
-			stats.observed_bytes
-		)
-		summary = verb .. name(record) .. " · no complete line yet"
-	elseif #lines == 0 and search and (stats.matched_lines or 0) > 0 then
-		text = string.format(
-			"no line matches at or after line %d; %s before it in %s",
-			from,
-			count(stats.matched_lines, "line") .. (stats.matched_lines == 1 and " matches" or " match"),
-			searched
-		)
-		summary = verb .. name(record) .. " · no matching lines from line " .. from
-	elseif #lines == 0 and search then
-		text = "no line matches in " .. searched
-		summary = verb .. name(record) .. " · no matching lines"
-	elseif #lines == 0 and total == 0 then
-		text = "output: none" .. so
-		summary = verb .. name(record) .. " · no output" .. so
-	elseif #lines == 0 then
-		text = string.format("no lines at this offset: the output has %s%s", count(total, "line"), so)
-		summary = verb .. name(record) .. " · no lines at this offset"
-	elseif search then
-		text = count(stats.matched_lines, "matching line") .. " in " .. searched
-		summary = verb .. name(record) .. " · " .. count(stats.matched_lines, "matching line")
-	else
-		local held = "lines " .. lines[1].line .. "-" .. lines[#lines].line
-		if #lines == 1 then
-			held = "line " .. lines[1].line
-		elseif not consecutive then
-			held = count(#lines, "line") .. " between line " .. lines[1].line .. " and line " .. lines[#lines].line
+
+	-- compose writes the reply for a given room for output, and reports how long its own words came to.
+	local function compose(room)
+		local lines, following = fit(page, room, numbered)
+		local total = math.max(stats.last_line or 0, stats.retained_lines or 0)
+		local stored = stats.retained_lines or total
+		if #lines > 0 then
+			-- a page from before the last line was recorded still never claims fewer lines than it shows.
+			total = math.max(total, lines[#lines].line)
 		end
-		text = held .. " of " .. total .. so
-		summary = verb .. name(record) .. " · " .. held .. " of " .. total
-	end
-	if following and following ~= 0 then
-		text = text .. "; more follows: repeat the call with offset " .. following
-	end
-	if gap then
-		text = text
-			.. "\nthe capture kept only the start and the end of this output; the lines between them were not stored"
-	end
-	if #lines > 0 then
-		if numbered then
-			text = text .. "\neach line below starts with its number"
-			if search then
-				text = text .. ", lines of context included"
+		local searched = count(total, "line") .. " of output" .. so
+		if gap and stored < total then
+			searched = "the " .. count(stored, "stored line") .. " of " .. total .. so
+		end
+		local text, summary
+		if #lines == 0 and total == 0 and (stats.observed_bytes or 0) > 0 and running(record) then
+			text = "output: no complete line yet; "
+				.. count(stats.observed_bytes, "byte")
+				.. " written without a line end, as a prompt or a progress bar does"
+			summary = verb .. name(record) .. " · no complete line yet"
+		elseif #lines == 0 and search and (stats.matched_lines or 0) > 0 then
+			text = "no line matches at or after line "
+				.. from
+				.. "; "
+				.. count(stats.matched_lines, "line")
+				.. (stats.matched_lines == 1 and " matches" or " match")
+				.. " before it in "
+				.. searched
+			summary = verb .. name(record) .. " · no matching lines from line " .. from
+		elseif #lines == 0 and search then
+			text = "no line matches in " .. searched
+			summary = verb .. name(record) .. " · no matching lines"
+		elseif #lines == 0 and total == 0 then
+			text = "output: none" .. so
+			summary = verb .. name(record) .. " · no output" .. so
+		elseif #lines == 0 then
+			text = "no lines at this offset: the output has " .. count(total, "line") .. so
+			summary = verb .. name(record) .. " · no lines at this offset"
+		elseif search then
+			text = count(stats.matched_lines, "matching line") .. " in " .. searched
+			summary = verb .. name(record) .. " · " .. count(stats.matched_lines, "matching line")
+		else
+			local held = "lines " .. lines[1].line .. "-" .. lines[#lines].line
+			if #lines == 1 then
+				held = "line " .. lines[1].line
+			elseif numbered then
+				held = #lines .. " lines between line " .. lines[1].line .. " and line " .. lines[#lines].line
 			end
+			text = held .. " of " .. total .. so
+			summary = verb .. name(record) .. " · " .. held .. " of " .. total
 		end
-		text = text .. ":"
+		if following and following ~= 0 then
+			text = text .. "; more follows: repeat the call with offset " .. following
+		end
+		if gap then
+			text = text
+				.. "\nthe capture kept only the start and the end of this output; the lines between them were not stored"
+		end
+		if #lines > 0 then
+			if numbered then
+				text = text .. "\neach line below starts with its number"
+				if context then
+					text = text .. ", lines of context included"
+				end
+			end
+			text = text .. ":"
+		end
+		local said = #text
 		for _, line in ipairs(lines) do
 			text = text .. "\n" .. (numbered and line.line .. ": " or "") .. line.text
 		end
+		if running(record) then
+			summary = summary .. " · running"
+		end
+		return text, summary, said
 	end
-	if running(record) then
-		summary = summary .. " · running"
+
+	-- the first pass leaves the most its own words can take; the second gives the output what they left over.
+	local text, summary, said = compose(budget - #top - account)
+	if said + 48 < account then
+		text, summary = compose(budget - #top - said - 48)
 	end
 	return { text = top .. "\n" .. text, summary = summary }
 end
@@ -258,7 +270,14 @@ local function read(ctx, search)
 			end
 			wraith.invocation.finish(
 				call,
-				render(record, result.result.page, search, ctx.data.budget, math.max(1, from))
+				render(
+					record,
+					result.result.page,
+					search,
+					ctx.data.budget,
+					math.max(1, from),
+					search and (query.before > 0 or query.after > 0)
+				)
 			)
 		end)
 	end
