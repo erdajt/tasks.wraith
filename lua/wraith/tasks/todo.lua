@@ -1,0 +1,254 @@
+-- the task list of a conversation: the steps the assistant set itself for the work at hand, kept where the
+-- user sees them and can change them. the assistant writes the whole list with one tool, and reads it with
+-- every request, so it survives a compaction and a change the user made reaches it.
+local M = {}
+
+local most, longest = 30, 200
+local states = { pending = true, active = true, done = true }
+local lists = {}
+local changed = function() end
+local root
+
+-- characters splits text into its characters.
+local function characters(text)
+	local found = {}
+	for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+		found[#found + 1] = character
+	end
+	return found
+end
+
+-- tidy makes one line of a text and keeps it inside the longest an item may be.
+local function tidy(text)
+	text = text:gsub("%c+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	local found = characters(text)
+	if #found > longest then
+		text = table.concat(found, "", 1, longest - 1) .. "…"
+	end
+	return text
+end
+
+-- file is where a conversation's list is kept. a session id is letters, digits and dashes, so it names no
+-- other directory.
+local function file(session)
+	if type(session) ~= "string" or not session:match("^[%w%-]+$") then
+		return nil
+	end
+	return root .. "/" .. session .. ".json"
+end
+
+-- checked keeps what is a list of a saved file and drops the rest, so a file changed by hand cannot break the line.
+local function checked(saved)
+	local list = { items = {}, touched = type(saved) == "table" and saved.touched == true }
+	for _, item in ipairs(type(saved) == "table" and type(saved.items) == "table" and saved.items or {}) do
+		if #list.items < most and type(item) == "table" and type(item.text) == "string" and states[item.state] then
+			local text = tidy(item.text)
+			if text ~= "" then
+				list.items[#list.items + 1] = { text = text, state = item.state }
+			end
+		end
+	end
+	return list
+end
+
+-- list is a conversation's list, read from its file the first time it is asked for.
+local function list(session)
+	if lists[session] then
+		return lists[session]
+	end
+	local path, saved = file(session), nil
+	if path then
+		local read, result = pcall(wraith.fs.read, path)
+		if read then
+			local decoded, value = pcall(wraith.json.decode, result.data)
+			saved = decoded and value or nil
+		end
+	end
+	lists[session] = checked(saved)
+	return lists[session]
+end
+
+-- keep writes a conversation's list to its file, or removes the file of an empty one, and tells who draws it.
+local function keep(session)
+	local path, kept = file(session), lists[session]
+	if path then
+		if #kept.items == 0 then
+			pcall(wraith.fs.remove, path)
+		else
+			local written, problem = pcall(function()
+				wraith.fs.mkdir(root, { parents = true })
+				wraith.fs.write(path, wraith.json.encode(kept), { overwrite = true })
+			end)
+			if not written then
+				wraith.notify("the task list was not saved: " .. tostring(problem))
+			end
+		end
+	end
+	changed(session)
+end
+
+-- counts says how many items are done and which one is being worked on: the active one, or the first that waits.
+local function counts(items)
+	local done, current = 0, nil
+	for _, item in ipairs(items) do
+		if item.state == "done" then
+			done = done + 1
+		elseif item.state == "active" and (not current or current.state ~= "active") then
+			current = item
+		elseif not current then
+			current = item
+		end
+	end
+	return done, current
+end
+
+-- items is a copy of a conversation's list, for whoever draws it.
+function M.items(session)
+	local copy = {}
+	for index, item in ipairs(list(session).items) do
+		copy[index] = { text = item.text, state = item.state }
+	end
+	return copy
+end
+
+-- summary is the one line that stands for the list: the item being worked on and how many are done of all.
+-- a list with nothing left to do has no line.
+function M.summary(session)
+	local items = list(session).items
+	local done, current = counts(items)
+	if not current then
+		return nil
+	end
+	return current.text, done, #items, current.state == "active"
+end
+
+-- edit changes a conversation's list by the user's hand: change is given the items and returns nothing.
+-- the assistant is told with its next request that the list is no longer as it wrote it.
+function M.edit(session, change)
+	local kept = list(session)
+	change(kept.items)
+	kept.touched = true
+	keep(session)
+end
+
+-- add puts a new item at the end of the list, by the user's hand, and reports whether there was room for it.
+function M.add(session, text)
+	text = tidy(text)
+	if text == "" or #list(session).items >= most then
+		return false
+	end
+	M.edit(session, function(items)
+		items[#items + 1] = { text = text, state = "pending" }
+	end)
+	return true
+end
+
+M.tidy = tidy
+M.most = most
+
+-- written says what the assistant's call came to, for the assistant and for its row in the conversation.
+local function written(items)
+	if #items == 0 then
+		return "the task list is empty.", "tasks cleared"
+	end
+	local done, current = counts(items)
+	local said = "task list saved: " .. done .. " of " .. #items .. " done."
+	local row = "tasks " .. done .. "/" .. #items
+	if current then
+		said = said .. " " .. (current.state == "active" and "active: " or "next: ") .. current.text
+		row = row .. " · " .. current.text
+	else
+		said = said .. " every item is done."
+	end
+	return said, row
+end
+
+-- shown writes the list for the assistant: one numbered line an item, with the state it is in.
+local function shown(kept)
+	local lines = {
+		"Task list of this conversation, kept by wraith. You replace it with todo_write; the user sees it and can change it.",
+	}
+	if kept.touched then
+		lines[#lines + 1] = "The user changed the list after you last wrote it. Work from it as it stands now."
+	end
+	for index, item in ipairs(kept.items) do
+		lines[#lines + 1] = index .. ". [" .. item.state .. "] " .. item.text
+	end
+	return table.concat(lines, "\n")
+end
+
+-- setup gives the assistant the tool that writes the list and shows it the list with every request.
+-- redraw is called with the conversation whose list changed.
+-- a request hook may not read a file, so the list of a conversation is read when the conversation comes on
+-- screen or writes its list, before any request of its own is made.
+function M.setup(redraw)
+	changed = redraw or changed
+	root = wraith.paths.stdpath("data") .. "/todo"
+	for _, event in ipairs({ "ready", "session_changed" }) do
+		wraith.events.on(event, function(ctx)
+			if ctx.status and ctx.status.session then
+				list(ctx.status.session)
+			end
+		end)
+	end
+
+	if wraith.capabilities.tool_inline then
+		wraith.tools.register("todo_write", {
+			description = "Keep the list of steps for the work you are doing, so that you and the user can follow it. "
+				.. "Use it when the work takes three or more steps, not for a single step or a question. "
+				.. "Each call replaces the whole list: send every item, with the step you are on as active and each "
+				.. "finished step as done as soon as it is finished. Keep one item active at a time. An empty list "
+				.. "clears it. The user sees the list above the prompt and can change it, and you are shown the list "
+				.. "as it stands with every request, so do not repeat it in your answer.",
+			inline = true,
+			parameters = {
+				type = "object",
+				properties = {
+					items = {
+						type = "array",
+						maxItems = most,
+						description = "every item of the list, in the order the work is done",
+						items = {
+							type = "object",
+							properties = {
+								text = {
+									type = "string",
+									minLength = 1,
+									maxLength = longest,
+									description = "the step, in a few words",
+								},
+								state = { type = "string", enum = { "pending", "active", "done" } },
+							},
+							required = { "text", "state" },
+							additionalProperties = false,
+						},
+					},
+				},
+				required = { "items" },
+				additionalProperties = false,
+			},
+			run = function(ctx)
+				local session = ctx.data.session
+				lists[session] = checked({ items = ctx.data.arguments.items })
+				keep(session)
+				local text, summary = written(lists[session].items)
+				wraith.invocation.finish(ctx.invocation.id, { text = text, summary = summary })
+			end,
+		})
+	end
+
+	if wraith.capabilities.hooks then
+		wraith.hooks.add("before_request", function(ctx)
+			local kept = lists[ctx.session_id]
+			local first = ctx.request.messages[1]
+			if not kept or #kept.items == 0 or not first or first.role ~= "system" then
+				return nil
+			end
+			first.content = first.content .. "\n\n" .. shown(kept)
+			kept.touched = false
+			return { request = ctx.request }
+		end)
+	end
+end
+
+return M
