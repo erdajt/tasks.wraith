@@ -1,6 +1,6 @@
 # tasks
 
-what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, a page that manages it, and the tools the assistant reads and stops a job with.
+what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, a page that manages it, the tools the assistant reads and stops a job with, and the task list the assistant keeps of its own work.
 
 ## the strip
 
@@ -59,6 +59,58 @@ require("shroud").setup({
 
 `page = false` keeps wraith's own list under `/jobs`. a key set to `false` in `keys` is left unbound.
 
+## the task list
+
+for work of several steps the assistant writes itself a list and keeps it as it goes: one item being worked on, the finished ones marked done. the list takes one line above the prompt, over the running jobs:
+
+```
+▸ build the automaton · 1/3 · alt+t
+```
+
+the line names the item being worked on, or the next one that waits, and how many are done of all. it is gone when nothing is left to do. `alt+t`, or `/todo`, opens the whole list in the middle of the screen, and the same key closes it:
+
+```
+✓ parse the pattern
+● build the automaton
+○ match the input
+```
+
+| key | what it does |
+| --- | --- |
+| `a` | adds a task at the end |
+| `e` | rewrites the task under the cursor |
+| `x` | marks it done, or pending again |
+| `s` | marks it as the one being worked on, or pending again |
+| `dd` | deletes it |
+| `J`, `K` | moves it down or up |
+| `C` | removes every finished task |
+| `q` | closes the list |
+
+`/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
+
+the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`. nothing makes the assistant go on when it stops with tasks open: whether to continue is its own call.
+
+each conversation has its own list, at most 30 items of 200 characters, saved under wraith's data directory in `todo/` so it is there when the conversation is resumed. the list and its page work in every mode. in `blocks` mode wraith offers the assistant no tools, so there the list is only yours to keep.
+
+```lua
+require("shroud").setup({
+	{
+		"erdajt/tasks.wraith",
+		opts = {
+			list_key = "<A-t>", -- the key that opens and closes the list; false for none
+			list = {
+				width = 72,
+				height = 16,
+				keys = { add = "a", edit = "e", done = "x", start = "s", delete = "dd", down = "J", up = "K", clear = "C", close = "q" },
+				hints = true, -- the row that names the keys; false for none, "tips" to follow wraith's tips setting
+			},
+		},
+	},
+})
+```
+
+`list = false` leaves the task list out: no tool, no line, no page. `strip = { tasks = false }` keeps the list and its page without the line above the prompt.
+
 ## the tools
 
 | tool | what it does |
@@ -85,7 +137,7 @@ require("shroud").setup({
 
 ### where the strip is drawn and what it shows
 
-the strip is drawn whenever a turn waits on a command or an agent works, with no page to open. by default it takes up to six rows above the prompt. a table says otherwise:
+the strip is drawn whenever a turn waits on a command, an agent works or a task is left to do, with no page to open. by default it takes up to six rows above the prompt. a table says otherwise:
 
 ```lua
 require("shroud").setup({
@@ -102,7 +154,8 @@ require("shroud").setup({
 				agents = true, -- show running agents and forks
 				elapsed = true, -- show how long each has run
 				hints = true, -- name the key that hands a waited command to the background, and /jobs; false, or "tips"
-				marks = { waiting = "●", running = "○" },
+				tasks = true, -- show the task list's one line over the jobs
+				marks = { waiting = "●", running = "○", task = "▸" },
 			},
 		},
 	},
@@ -135,7 +188,7 @@ require("shroud").setup({
 })
 ```
 
-requires wraith host api 2. the strip needs `wraith.capabilities.activity_region` and `wraith.capabilities.job_event_labels`; the tools need `tool_inline`, `job_stop` and `assistant_queries`, and are left out on a wraith without them.
+requires wraith host api 2. the strip needs `wraith.capabilities.activity_region` and `wraith.capabilities.job_event_labels`; the tools need `tool_inline`, `job_stop` and `assistant_queries`, and are left out on a wraith without them. the task list needs `filesystem` and `json`, its tool `tool_inline`, its place in every request `hooks`, and its page `windows`, `status` and `dialogs`.
 
 ## development
 

@@ -12,7 +12,8 @@ local options = {
 	agents = true,
 	elapsed = true,
 	hints = true,
-	marks = { waiting = "●", running = "○" },
+	tasks = true,
+	marks = { waiting = "●", running = "○", task = "▸" },
 }
 
 local slots = { prompt = "activity", sidebar = "sidebar", header = "header", footer = "footer" }
@@ -23,8 +24,6 @@ local agent_tools = { agent = true, fork = true, send_message = true }
 local accent = { foreground = "accent" }
 local muted = { foreground = "muted" }
 local strong = { bold = true }
-
-local state = { jobs = {}, hidden = 0, tips = true, region = nil, timer = nil }
 
 -- characters splits text into its characters: spans are placed by character, not by byte.
 local function characters(text)
@@ -53,6 +52,34 @@ local function elapsed(seconds)
 		return string.format("%dm %02ds", math.floor(seconds / 60), seconds % 60)
 	end
 	return string.format("%dh %02dm", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60))
+end
+
+local state = { jobs = {}, hidden = 0, tips = true, region = nil, timer = nil, session = nil }
+
+-- what the task list of a conversation comes to in one line; init hands it over when the list is kept.
+local summary = function() end
+local page_key
+
+-- task builds the line that stands for the task list of the conversation on screen: the item being worked on
+-- and how many are done of all. there is none while the list has nothing left to do.
+local function task(width)
+	if not options.tasks or not state.session then
+		return nil
+	end
+	local text, done, all, active = summary(state.session)
+	if not text then
+		return nil
+	end
+	local parts = {
+		{ options.marks.task .. " ", accent },
+		{ active and "" or "next: ", muted },
+		{ cut(text, width), active and strong or nil },
+		{ " · " .. done .. "/" .. all, muted },
+	}
+	if state.tips and page_key then
+		parts[#parts + 1] = { " · " .. page_key, muted }
+	end
+	return parts
 end
 
 -- background_key is the key that hands a waited command to the background, as the user configured it.
@@ -84,7 +111,10 @@ local function frame(now)
 	end
 
 	if options.position == "header" or options.position == "footer" then
-		local parts, shown = {}, 0
+		local parts, shown = task(28) or {}, 0
+		if #parts > 0 and #state.jobs > 0 then
+			parts[#parts + 1] = { "  │  ", muted }
+		end
 		for _, job in ipairs(state.jobs) do
 			if shown == 3 then
 				break
@@ -105,7 +135,9 @@ local function frame(now)
 		if #state.jobs + state.hidden > shown then
 			parts[#parts + 1] = { "  +" .. (#state.jobs + state.hidden - shown), muted }
 		end
-		add(parts)
+		if #parts > 0 then
+			add(parts)
+		end
 		return lines, spans
 	end
 
@@ -113,6 +145,11 @@ local function frame(now)
 	local narrow = options.position == "sidebar"
 	if narrow then
 		rows, name_width = 40, math.max(8, options.width - 12)
+	end
+	-- a strip of one row is the running job's while one runs.
+	local listed = (rows > 1 or #state.jobs + state.hidden == 0) and task(name_width)
+	if listed then
+		add(listed)
 	end
 	local left = #state.jobs
 	for _, job in ipairs(state.jobs) do
@@ -154,22 +191,24 @@ local function frame(now)
 	return lines, spans
 end
 
--- draw shows the strip while something runs and gives its rows back to the conversation when nothing does.
--- a region the host took back, as a reload does, is drawn anew.
+-- draw shows the strip while something runs or a task is left to do, and gives its rows back to the
+-- conversation when neither is so. a region the host took back, as a reload does, is drawn anew.
+-- the clock runs only while there is a time to count.
 local function draw()
-	if #state.jobs == 0 and state.hidden == 0 then
+	local counting = #state.jobs + state.hidden > 0
+	if not counting and state.timer then
+		pcall(wraith.resource.cancel, state.timer)
+		pcall(wraith.resource.release, state.timer)
+		state.timer = nil
+	end
+	local lines, spans = frame(os.time())
+	if #lines == 0 then
 		if state.region then
 			pcall(wraith.regions.delete, state.region)
 			state.region = nil
 		end
-		if state.timer then
-			pcall(wraith.resource.cancel, state.timer)
-			pcall(wraith.resource.release, state.timer)
-			state.timer = nil
-		end
 		return
 	end
-	local lines, spans = frame(os.time())
 	if state.region and not pcall(wraith.regions.set, state.region, { lines = lines, spans = spans }) then
 		state.region = nil
 	end
@@ -180,8 +219,7 @@ local function draw()
 		end
 		state.region = wraith.regions.create(region)
 	end
-	if not state.timer then
-		-- the clock runs only while there is a time to count.
+	if counting and not state.timer then
 		state.timer = wraith.timer.start(1000, function()
 			if state.timer and #state.jobs + state.hidden > 0 then
 				draw()
@@ -256,6 +294,8 @@ local function configure(given)
 					"a tasks strip mark is a short text"
 				)
 			end
+		elseif name == "tasks" then
+			assert(type(value) == "boolean", "tasks strip tasks is true or false")
 		elseif name == "hints" then
 			assert(value == true or value == false or value == "tips", 'tasks strip hints is true, false or "tips"')
 		elseif name == "background" then
@@ -278,14 +318,39 @@ local function configure(given)
 	end
 end
 
--- setup draws the running commands and agents of the conversation on screen, above the prompt unless told otherwise.
-function M.setup(given)
+-- redraw draws the strip anew when the task list of the conversation on screen has changed.
+function M.redraw(session)
+	if session == state.session then
+		draw()
+	end
+end
+
+-- setup draws the running commands and agents of the conversation on screen, above the prompt unless told
+-- otherwise, under the line of its task list. tasks is what that line reads the list with, and key the key
+-- that opens the list, named beside it for a user who wants keys named.
+function M.setup(given, tasks, key)
 	configure(given)
+	-- a key is named as wraith names its own: alt+t for <A-t>.
+	summary, page_key = tasks or summary, key and key:gsub("^<A%-(.+)>$", "alt+%1"):gsub("^<C%-(.+)>$", "ctrl+%1")
+	local function took(ctx)
+		local status = ctx.status
+		state.tips = options.hints == true or options.hints == "tips" and (not status or status.tips ~= false)
+		if status and status.session then
+			state.session = status.session
+		end
+	end
 	wraith.events.on("jobs_changed", function(ctx)
-		state.tips = options.hints == true or options.hints == "tips" and (not ctx.status or ctx.status.tips ~= false)
+		took(ctx)
+		state.session = ctx.data.session or state.session
 		state.jobs = running(ctx.data)
 		draw()
 	end)
+	for _, event in ipairs({ "ready", "session_changed" }) do
+		wraith.events.on(event, function(ctx)
+			took(ctx)
+			draw()
+		end)
+	end
 end
 
 return M
