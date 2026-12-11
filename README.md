@@ -88,9 +88,9 @@ the line names the item being worked on, or the next one that waits, and how man
 
 `/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
 
-the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`. nothing makes the assistant go on when it stops with tasks open: whether to continue is its own call.
+the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request while a task on it is open, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. the list travels after the last message of a request, not in the instructions at its top, so a change to it does not make a provider read the whole conversation again. a list on which everything is done is not sent. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`. nothing makes the assistant go on when it stops with tasks open: whether to continue is its own call.
 
-each conversation has its own list, at most 30 items of 200 characters, saved under wraith's data directory in `todo/` so it is there when the conversation is resumed. the list and its page work in every mode. in `blocks` mode wraith offers the assistant no tools, so there the list is only yours to keep.
+each conversation has its own list, at most 30 items of 200 characters, a longer text being cut, saved under wraith's data directory in `todo/` so it is there when the conversation is resumed. the list and its page work in every mode. in `blocks` mode wraith offers the assistant no tools, so there the list is only yours to keep.
 
 ```lua
 require("shroud").setup({

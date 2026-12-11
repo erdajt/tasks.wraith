@@ -1,10 +1,10 @@
 -- the task list of a conversation: the steps the assistant set itself for the work at hand, kept where the
 -- user sees them and can change them. the assistant writes the whole list with one tool, and reads it with
--- every request, so it survives a compaction and a change the user made reaches it.
+-- every request while a step is open, so it survives a compaction and a change the user made reaches it.
 local M = {}
 
 local most, longest = 30, 200
-local states = { pending = true, active = true, done = true }
+local states = { pending = "pending", active = "active", done = "done", in_progress = "active", completed = "done" }
 local lists = {}
 local changed = function() end
 local root
@@ -38,13 +38,14 @@ local function file(session)
 end
 
 -- checked keeps what is a list of a saved file and drops the rest, so a file changed by hand cannot break the line.
+-- a state is taken under the name another harness gives it too, and a text that is too long is cut, not refused.
 local function checked(saved)
 	local list = { items = {}, touched = type(saved) == "table" and saved.touched == true }
 	for _, item in ipairs(type(saved) == "table" and type(saved.items) == "table" and saved.items or {}) do
 		if #list.items < most and type(item) == "table" and type(item.text) == "string" and states[item.state] then
 			local text = tidy(item.text)
 			if text ~= "" then
-				list.items[#list.items + 1] = { text = text, state = item.state }
+				list.items[#list.items + 1] = { text = text, state = states[item.state] }
 			end
 		end
 	end
@@ -163,21 +164,28 @@ local function written(items)
 	return said, row
 end
 
--- shown writes the list for the assistant: one numbered line an item, with the state it is in.
+-- shown writes the list for the assistant: one numbered line an item, with the state it is in, framed as
+-- wraith frames what the user did not write.
 local function shown(kept)
 	local lines = {
-		"Task list of this conversation, kept by wraith. You replace it with todo_write; the user sees it and can change it.",
+		"<wraith-notification>",
+		"automated event from wraith; the user did not write this.",
+		"task list of this conversation, as it stands now. you replace it with todo_write; the user sees it and can change it.",
 	}
 	if kept.touched then
-		lines[#lines + 1] = "The user changed the list after you last wrote it. Work from it as it stands now."
+		lines[#lines + 1] = "the user changed the list after you last wrote it. work from it as it stands now."
 	end
 	for index, item in ipairs(kept.items) do
-		lines[#lines + 1] = index .. ". [" .. item.state .. "] " .. item.text
+		local text = item.text:gsub("<(/?)wraith%-notification", "&lt;%1wraith-notification")
+		lines[#lines + 1] = index .. ". [" .. item.state .. "] " .. text
 	end
+	lines[#lines + 1] = "</wraith-notification>"
 	return table.concat(lines, "\n")
 end
 
--- setup gives the assistant the tool that writes the list and shows it the list with every request.
+-- setup gives the assistant the tool that writes the list and shows it the list with every request, while an
+-- item of it is open. the list goes after the last message and not into the instructions at the top: what a
+-- provider has kept of the conversation so far stays good when the list changes.
 -- redraw is called with the conversation whose list changed.
 -- a request hook may not read a file, so the list of a conversation is read when the conversation comes on
 -- screen or writes its list, before any request of its own is made.
@@ -211,13 +219,12 @@ function M.setup(redraw)
 						items = {
 							type = "object",
 							properties = {
-								text = {
+								text = { type = "string", minLength = 1, description = "the step, in a few words" },
+								state = {
 									type = "string",
-									minLength = 1,
-									maxLength = longest,
-									description = "the step, in a few words",
+									enum = { "pending", "active", "done", "in_progress", "completed" },
+									description = "pending, active or done",
 								},
-								state = { type = "string", enum = { "pending", "active", "done" } },
 							},
 							required = { "text", "state" },
 							additionalProperties = false,
@@ -240,11 +247,14 @@ function M.setup(redraw)
 	if wraith.capabilities.hooks then
 		wraith.hooks.add("before_request", function(ctx)
 			local kept = lists[ctx.session_id]
-			local first = ctx.request.messages[1]
-			if not kept or #kept.items == 0 or not first or first.role ~= "system" then
+			local last = ctx.request.messages[#ctx.request.messages]
+			if not kept or not select(2, counts(kept.items)) or not last or type(last.content) ~= "string" then
 				return nil
 			end
-			first.content = first.content .. "\n\n" .. shown(kept)
+			if last.role == "system" or last.role == "assistant" then
+				return nil
+			end
+			last.content = last.content .. "\n\n" .. shown(kept)
 			kept.touched = false
 			return { request = ctx.request }
 		end)

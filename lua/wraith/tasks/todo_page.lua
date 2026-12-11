@@ -214,12 +214,21 @@ function M.new(todo, options)
 				end)
 			end,
 			edit = on(function(index)
-				ask("task", todo.items(session)[index].text, function(text)
+				local was = todo.items(session)[index].text
+				ask("task", was, function(text)
+					local found = false
 					todo.edit(session, function(items)
-						if items[index] then
-							items[index].text = text
+						local at = items[index] and items[index].text == was and index or nil
+						for other, item in ipairs(items) do
+							at = at or (item.text == was and other or nil)
+						end
+						if at then
+							items[at].text, found = text, true
 						end
 					end)
+					if not found then
+						wraith.notify("that task is no longer on the list")
+					end
 				end)
 			end),
 			done = turn("done"),
