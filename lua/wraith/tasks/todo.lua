@@ -254,7 +254,12 @@ function M.setup(redraw)
 			if last.role == "system" or last.role == "assistant" then
 				return nil
 			end
-			last.content = last.content .. "\n\n" .. shown(kept)
+
+			if last.reference and last.reference ~= "" then
+				ctx.request.messages[#ctx.request.messages + 1] = { role = "user", content = shown(kept) }
+			else
+				last.content = last.content .. "\n\n" .. shown(kept)
+			end
 			kept.touched = false
 			return { request = ctx.request }
 		end)
