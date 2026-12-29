@@ -123,7 +123,7 @@ each acts only on a job of the conversation that calls it. the id is the one a r
 
 a reply names the job, says how it stands, says which lines it holds and the offset to ask for next, and ends with the lines themselves: everything the tool says comes before the output, so no line of output can pass for the tool's words.
 
-the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read scan the lab · lines 1-80 of 412`. each call counts toward `execution.max_reads` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
+the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read scan the lab · lines 1-80 of 412`. each call counts toward `execution.tool_calls` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
 
 to keep only one of the two parts:
 
