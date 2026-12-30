@@ -1,15 +1,11 @@
 -- the page of the task list: every item of the conversation on screen in one floating window, where the user
 -- adds, rewrites, removes and reorders items and moves one between waiting, being worked on and done.
+local rows = require("wraith.tasks.rows")
+
 local M = {}
 
 local marks = { pending = "○", active = "●", done = "✓" }
 local colours = { pending = "second", active = "accent", done = "muted" }
-
--- runes counts the characters of a text: rows and spans are placed by character, not by byte.
-local function runes(text)
-	local _, count = text:gsub("[^\128-\191]", "")
-	return count
-end
 
 -- new builds the page over a list: todo is the module that keeps it.
 function M.new(todo, options)
@@ -103,13 +99,13 @@ function M.new(todo, options)
 			paint(
 				#lines - 1,
 				2,
-				2 + runes(item.text),
+				2 + rows.runes(item.text),
 				{ bold = item.state == "active", foreground = item.state == "done" and "muted" or nil }
 			)
 		end
 		if #items == 0 then
 			lines[1] = "no tasks yet"
-			paint(0, 0, runes(lines[1]), { foreground = "muted" })
+			paint(0, 0, rows.runes(lines[1]), { foreground = "muted" })
 		end
 		if tips then
 			lines[#lines + 1] = ""
@@ -121,10 +117,10 @@ function M.new(todo, options)
 					paint(
 						#lines,
 						column,
-						column + runes(key),
+						column + rows.runes(key),
 						{ foreground = action == "close" and "hint_quit" or "accent" }
 					)
-					row, column = row .. label, column + runes(label)
+					row, column = row .. label, column + rows.runes(label)
 				end
 			end
 			lines[#lines + 1] = (row:gsub("%s+$", ""))
@@ -138,14 +134,7 @@ function M.new(todo, options)
 		if not buffer or not session or not ctx.input then
 			return nil
 		end
-		local offset, row = ctx.input.cursor, 1
-		for _, line in ipairs(wraith.buffers.get(buffer).lines) do
-			local count = runes(line)
-			if offset <= count then
-				break
-			end
-			offset, row = offset - count - 1, row + 1
-		end
+		local row = rows.under(buffer, ctx.input.cursor)
 		return row <= #todo.items(session) and row or nil
 	end
 
@@ -294,11 +283,14 @@ function M.new(todo, options)
 			wraith.windows.focus(window)
 			return
 		end
-		local place = { position = "right", focus = true, title = "tasks" }
-		if wraith.capabilities.window_center then
-			place.kind, place.position, place.width, place.height = "float", "center", width, height
-		end
-		window = wraith.windows.open(buffer, place)
+		window = wraith.windows.open(buffer, {
+			kind = "float",
+			position = "center",
+			width = width,
+			height = height,
+			title = "tasks",
+			focus = true,
+		})
 	end
 
 	-- toggle opens the page, or closes it when it is the one open.

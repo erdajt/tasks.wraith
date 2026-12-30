@@ -1,6 +1,6 @@
 # tasks
 
-what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, a page that manages it, the tools the assistant reads and stops a job with, and the task list the assistant keeps of its own work.
+what runs in a wraith conversation, for you and for the assistant: a strip above the prompt that shows it, a page that manages it, the output of every command, the history of commands, the tools the assistant reads and stops a job with, and the task list the assistant keeps of its own work.
 
 ## the strip
 
@@ -44,7 +44,7 @@ require("shroud").setup({
 	{
 		"erdajt/tasks.wraith",
 		opts = {
-			key = "<A-j>", -- the key that opens and closes the page; false for none
+			key = "alt+j", -- the key that opens and closes the page; false for none
 			page = {
 				width = 88,
 				height = 20,
@@ -57,7 +57,51 @@ require("shroud").setup({
 })
 ```
 
-`page = false` keeps wraith's own list under `/jobs`. a key set to `false` in `keys` is left unbound.
+`page = false` leaves the page and `/jobs` out. a key set to `false` in `keys` is left unbound.
+
+## an output
+
+a job's output opens in a window of its own: the command, where it ran and how it stands, and under that what it printed, kept current while the job runs. the cursor moves as in any buffer, and text can be searched, selected and copied. wraith keeps the text itself: the package never reads it.
+
+| key | setting | what it does |
+| --- | --- | --- |
+| `ctrl+t` | `follow_key` | follows the output as it is written, until the cursor is moved, or stops following |
+| `ctrl+o` | `editor_key` | opens everything that is kept of it in your editor |
+| `ctrl+x` | `stop_key` | stops the job |
+| `ctrl+g` | `share_key` | gives the output of an ended job to the assistant of the conversation on screen |
+| `r` | | reads the state of the job again |
+| `q`, `i`, `esc` | | closes it |
+
+the window shows the newest 8 MiB. it closes when another conversation comes on screen.
+
+```lua
+require("shroud").setup({
+	{
+		"erdajt/tasks.wraith",
+		opts = {
+			output = {
+				width = 88,
+				height = 20,
+				follow = "ctrl+t", -- these four are keys; false for none
+				editor = "ctrl+o",
+				stop = "ctrl+x",
+				share = "ctrl+g",
+				hints = true, -- names the keys on the frame, on that of the history too; false for none, "tips" to follow wraith's tips setting
+			},
+		},
+	},
+})
+```
+
+another package shows an output here with `wraith.events.emit("tasks.output", { id = id })`. `rift` and `rune` do so for a command you run yourself when the assistant is not given its output.
+
+## the history
+
+`/history` lists the commands wraith has kept, of every conversation and directory, the newest first and up to 1000. `enter` opens the output of the one under the cursor, `x` stops it, `q` or `esc` closes, and so does `/history` again. `/history <id>` opens an output by the id of its job or by six characters of its start or more; `/history <id> follow` follows it and `/history <id> edit` opens it in your editor.
+
+## the keys
+
+the keys that open the pages and those of an output are settings: `packages.tasks.jobs_key`, `list_key`, `follow_key`, `editor_key`, `stop_key` and `share_key`, in `config.yaml`, in `/settings.packages` or with `/set`, such as `/set packages.tasks.jobs_key alt+u`. an empty one leaves its key out. one that is no key, or that is the key of another of them or of the output already, is named in a notice, and the usual one holds, or none where that is taken too. a changed key holds at once, in an output from the next one you open. an option given to `setup` holds at every start whatever the file says. a key you mapped to something else stays yours.
 
 ## the task list
 
@@ -97,7 +141,7 @@ require("shroud").setup({
 	{
 		"erdajt/tasks.wraith",
 		opts = {
-			list_key = "<A-t>", -- the key that opens and closes the list; false for none
+			list_key = "alt+t", -- the key that opens and closes the list; false for none
 			list = {
 				width = 72,
 				height = 16,
@@ -133,7 +177,7 @@ require("shroud").setup({
 })
 ```
 
-`strip = false` leaves the strip out instead, and `page = false` the page.
+`strip = false` leaves the strip out instead, and `page = false` the page of jobs. `/history` and the outputs stay.
 
 ### where the strip is drawn and what it shows
 
@@ -188,7 +232,7 @@ require("shroud").setup({
 })
 ```
 
-requires wraith host api 2. the strip needs `wraith.capabilities.activity_region` and `wraith.capabilities.job_event_labels`; the tools need `tool_inline`, `job_stop` and `assistant_queries`, and are left out on a wraith without them. the task list needs `filesystem` and `json`, its tool `tool_inline`, its place in every request `hooks`, and its page `windows`, `status` and `dialogs`.
+requires wraith host api 2 with the capabilities `job_buffers`, `jobs_share`, `editor_buffer` and `jobs_all`. an older wraith says that the package needs a newer one.
 
 ## development
 
@@ -198,6 +242,6 @@ format lua with [stylua](https://github.com/JohnnyMorganz/StyLua) 2.6.0 using th
 stylua --check --verify lua
 ```
 
-wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, the page of jobs, reads and searches of finished, running and withheld jobs, and a stop.
+wraith's integration tests drive the pinned commit of this package through the host: a waited command, its move to the background and its end, the page of jobs, an output that is followed, stopped, shared and edited, the history, reads and searches of finished, running and withheld jobs, and a stop.
 
 licensed under [gnu gpl v3](LICENSE).

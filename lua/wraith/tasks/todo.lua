@@ -1,6 +1,8 @@
 -- the task list of a conversation: the steps the assistant set itself for the work at hand, kept where the
 -- user sees them and can change them. the assistant writes the whole list with one tool, and reads it with
 -- every request while a step is open, so it survives a compaction and a change the user made reaches it.
+local rows = require("wraith.tasks.rows")
+
 local M = {}
 
 local most, longest = 30, 200
@@ -9,23 +11,10 @@ local lists = {}
 local changed = function() end
 local root
 
--- characters splits text into its characters.
-local function characters(text)
-	local found = {}
-	for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-		found[#found + 1] = character
-	end
-	return found
-end
-
 -- tidy makes one line of a text and keeps it inside the longest an item may be.
 local function tidy(text)
 	text = text:gsub("%c+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-	local found = characters(text)
-	if #found > longest then
-		text = table.concat(found, "", 1, longest - 1) .. "…"
-	end
-	return text
+	return rows.cut(text, longest)
 end
 
 -- file is where a conversation's list is kept. a session id is letters, digits and dashes, so it names no
@@ -200,70 +189,66 @@ function M.setup(redraw)
 		end)
 	end
 
-	if wraith.capabilities.tool_inline then
-		wraith.tools.register("todo_write", {
-			description = "Keep the list of steps for the work you are doing, so that you and the user can follow it. "
-				.. "Use it when the work takes three or more steps, not for a single step or a question. "
-				.. "Each call replaces the whole list: send every item, with the step you are on as active and each "
-				.. "finished step as done as soon as it is finished. Keep one item active at a time. An empty list "
-				.. "clears it. The user sees the list above the prompt and can change it, and you are shown the list "
-				.. "as it stands with every request, so do not repeat it in your answer.",
-			inline = true,
-			parameters = {
-				type = "object",
-				properties = {
+	wraith.tools.register("todo_write", {
+		description = "Keep the list of steps for the work you are doing, so that you and the user can follow it. "
+			.. "Use it when the work takes three or more steps, not for a single step or a question. "
+			.. "Each call replaces the whole list: send every item, with the step you are on as active and each "
+			.. "finished step as done as soon as it is finished. Keep one item active at a time. An empty list "
+			.. "clears it. The user sees the list above the prompt and can change it, and you are shown the list "
+			.. "as it stands with every request, so do not repeat it in your answer.",
+		inline = true,
+		parameters = {
+			type = "object",
+			properties = {
+				items = {
+					type = "array",
+					maxItems = most,
+					description = "every item of the list, in the order the work is done",
 					items = {
-						type = "array",
-						maxItems = most,
-						description = "every item of the list, in the order the work is done",
-						items = {
-							type = "object",
-							properties = {
-								text = { type = "string", minLength = 1, description = "the step, in a few words" },
-								state = {
-									type = "string",
-									enum = { "pending", "active", "done", "in_progress", "completed" },
-									description = "pending, active or done",
-								},
+						type = "object",
+						properties = {
+							text = { type = "string", minLength = 1, description = "the step, in a few words" },
+							state = {
+								type = "string",
+								enum = { "pending", "active", "done", "in_progress", "completed" },
+								description = "pending, active or done",
 							},
-							required = { "text", "state" },
-							additionalProperties = false,
 						},
+						required = { "text", "state" },
+						additionalProperties = false,
 					},
 				},
-				required = { "items" },
-				additionalProperties = false,
 			},
-			run = function(ctx)
-				local session = ctx.data.session
-				lists[session] = checked({ items = ctx.data.arguments.items })
-				keep(session)
-				local text, summary = written(lists[session].items)
-				wraith.invocation.finish(ctx.invocation.id, { text = text, summary = summary })
-			end,
-		})
-	end
+			required = { "items" },
+			additionalProperties = false,
+		},
+		run = function(ctx)
+			local session = ctx.data.session
+			lists[session] = checked({ items = ctx.data.arguments.items })
+			keep(session)
+			local text, summary = written(lists[session].items)
+			wraith.invocation.finish(ctx.invocation.id, { text = text, summary = summary })
+		end,
+	})
 
-	if wraith.capabilities.hooks then
-		wraith.hooks.add("before_request", function(ctx)
-			local kept = lists[ctx.session_id]
-			local last = ctx.request.messages[#ctx.request.messages]
-			if not kept or not select(2, counts(kept.items)) or not last or type(last.content) ~= "string" then
-				return nil
-			end
-			if last.role == "system" or last.role == "assistant" then
-				return nil
-			end
+	wraith.hooks.add("before_request", function(ctx)
+		local kept = lists[ctx.session_id]
+		local last = ctx.request.messages[#ctx.request.messages]
+		if not kept or not select(2, counts(kept.items)) or not last or type(last.content) ~= "string" then
+			return nil
+		end
+		if last.role == "system" or last.role == "assistant" then
+			return nil
+		end
 
-			if last.reference and last.reference ~= "" then
-				ctx.request.messages[#ctx.request.messages + 1] = { role = "user", content = shown(kept) }
-			else
-				last.content = last.content .. "\n\n" .. shown(kept)
-			end
-			kept.touched = false
-			return { request = ctx.request }
-		end)
-	end
+		if last.reference and last.reference ~= "" then
+			ctx.request.messages[#ctx.request.messages + 1] = { role = "user", content = shown(kept) }
+		else
+			last.content = last.content .. "\n\n" .. shown(kept)
+		end
+		kept.touched = false
+		return { request = ctx.request }
+	end)
 end
 
 return M

@@ -1,3 +1,5 @@
+local rows = require("wraith.tasks.rows")
+
 local M = {}
 
 local stoppers = {
@@ -20,18 +22,6 @@ local limit = {
 	maximum = 200,
 	description = "how many lines to return; 80 when omitted",
 }
-
--- clip shortens text to a number of characters without splitting one.
-local function clip(text, most)
-	local characters = {}
-	for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-		characters[#characters + 1] = character
-		if #characters > most then
-			return table.concat(characters, "", 1, most - 1) .. "…"
-		end
-	end
-	return text
-end
 
 -- count writes a number with its noun, singular for one.
 local function count(number, noun)
@@ -73,7 +63,7 @@ local function outcome(record, ms)
 		text = text .. " · " .. elapsed(ms)
 	end
 	if record.error and record.error ~= "" then
-		text = text .. "\nerror: " .. clip(record.error:gsub("%s+", " "), 240)
+		text = text .. "\nerror: " .. rows.cut(record.error:gsub("%s+", " "), 240)
 	end
 	return text
 end
@@ -85,7 +75,7 @@ local function name(record)
 	if type(label) ~= "string" or label == "" then
 		return "job " .. record.id:sub(1, 8)
 	end
-	return clip(label, 44)
+	return rows.cut(label, 44)
 end
 
 -- head begins a reply with the job it is about and how the job stands.

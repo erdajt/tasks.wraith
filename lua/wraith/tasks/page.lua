@@ -1,40 +1,9 @@
+local rows = require("wraith.tasks.rows")
+
 local M = {}
 
--- runes counts the characters of a text: rows and spans are placed by character, not by byte.
-local function runes(text)
-	local _, count = text:gsub("[^\128-\191]", "")
-	return count
-end
-
--- cut shortens text to a number of characters.
-local function cut(text, limit)
-	if runes(text) <= limit then
-		return text
-	end
-	local kept, count = {}, 0
-	for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-		count = count + 1
-		if count >= limit then
-			break
-		end
-		kept[#kept + 1] = character
-	end
-	return table.concat(kept) .. "…"
-end
-
--- elapsed says how long a job has run the way a person would.
-local function elapsed(seconds)
-	if seconds < 60 then
-		return seconds .. "s"
-	end
-	if seconds < 3600 then
-		return string.format("%dm %02ds", math.floor(seconds / 60), seconds % 60)
-	end
-	return string.format("%dh %02dm", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60))
-end
-
 -- new builds the page of jobs: one floating window that lists what runs and what ended, and acts on a row.
-function M.new(options)
+function M.new(options, output)
 	options = options or {}
 	for key in pairs(options) do
 		assert(
@@ -76,6 +45,7 @@ function M.new(options)
 
 	local buffer, window, timer
 	local running, ended, names, tips = {}, {}, {}, true
+	local known = ""
 	local at, api = {}, {}
 
 	local function shown()
@@ -87,15 +57,7 @@ function M.new(options)
 		if not buffer or not ctx.input then
 			return
 		end
-		local offset, row = ctx.input.cursor, 1
-		for _, line in ipairs(wraith.buffers.get(buffer).lines) do
-			local count = runes(line)
-			if offset <= count then
-				break
-			end
-			offset, row = offset - count - 1, row + 1
-		end
-		return at[row]
+		return at[rows.under(buffer, ctx.input.cursor)]
 	end
 
 	-- draw writes what runs, then what ended last.
@@ -113,17 +75,17 @@ function M.new(options)
 			end
 		end
 		local function row(mark, colour, name, said, job)
-			name = cut(name, width - 34)
+			name = rows.first(name, width - 34)
 			lines[#lines + 1] = mark .. " " .. name .. "  " .. said
 			at[#lines] = job
 			paint(#lines - 1, 0, 1, { foreground = colour })
-			paint(#lines - 1, 2, 2 + runes(name), { bold = job.running == true })
-			paint(#lines - 1, 4 + runes(name), 4 + runes(name) + runes(said), { foreground = "muted" })
+			paint(#lines - 1, 2, 2 + rows.runes(name), { bold = job.running == true })
+			paint(#lines - 1, 4 + rows.runes(name), 4 + rows.runes(name) + rows.runes(said), { foreground = "muted" })
 		end
 
 		local now = os.time()
 		for _, job in ipairs(running) do
-			local said = "running " .. elapsed(math.max(0, now - math.floor(job.started_ms / 1000)))
+			local said = "running " .. rows.elapsed(math.max(0, now - math.floor(job.started_ms / 1000)))
 			if job.waiting then
 				said = said .. " · the assistant waits for it"
 			else
@@ -136,7 +98,7 @@ function M.new(options)
 		end
 		if #running == 0 then
 			lines[#lines + 1] = "nothing runs"
-			paint(0, 0, runes(lines[1]), { foreground = "muted" })
+			paint(0, 0, rows.runes(lines[1]), { foreground = "muted" })
 		end
 
 		local listed = 0
@@ -166,10 +128,10 @@ function M.new(options)
 					paint(
 						#lines,
 						column,
-						column + runes(key),
+						column + rows.runes(key),
 						{ foreground = action == "close" and "hint_quit" or "accent" }
 					)
-					hints, column = hints .. label, column + runes(label)
+					hints, column = hints .. label, column + rows.runes(label)
 				end
 			end
 			lines[#lines + 1] = (hints:gsub("%s+$", ""))
@@ -184,10 +146,13 @@ function M.new(options)
 		if recent == 0 then
 			return
 		end
-		wraith.jobs.list({ limit = 50 }, function(result)
+		local query
+		query = wraith.jobs.list({ limit = 50 }, function(result)
 			if not result.data.ok then
+				wraith.notify("jobs: " .. result.data.error.message)
 				return
 			end
+			wraith.workspace.cancel(query)
 			ended = {}
 			for _, job in ipairs(result.data.result.page.items) do
 				if job.status ~= "running" and job.status ~= "starting" then
@@ -246,24 +211,14 @@ function M.new(options)
 		local function open(how)
 			return function(job)
 				api.close()
-				wraith.commands.run("history", { argument = job.id .. (how and " " .. how or "") })
+				output.open(job.id, how)
 			end
 		end
 		local actions = {
 			output = on("output", open(nil)),
 			follow = on("follow", open("follow")),
 			editor = on("editor", open("edit")),
-			stop = on("stop", function(job)
-				if not job.running then
-					wraith.notify("that job has ended")
-					return
-				end
-				wraith.jobs.stop({ id = job.id, session = job.session }, function(result)
-					if not result.data.ok then
-						wraith.notify("stop: " .. tostring(result.data.error.message))
-					end
-				end)
-			end),
+			stop = on("stop", output.stop),
 			background = on("background", function(job)
 				if not job.waiting then
 					wraith.notify("the assistant is not waiting for that job")
@@ -287,15 +242,20 @@ function M.new(options)
 		end
 	end
 
-	-- jobs takes what runs from the host's event, the one a turn waits on first, then the oldest.
+	-- jobs takes what runs from the host's event, the one a turn waits on first, then the oldest. what ended is asked for
+	-- again only when a job came, ended or went, or another conversation is the user's. one that was over before anybody
+	-- was told of it is only named as gone.
 	function api.jobs(ctx)
 		take(ctx)
+		local before, now = known, { tostring(ctx.data.session) }
 		running = {}
 		for _, job in ipairs(ctx.data.items or {}) do
+			now[#now + 1] = job.id .. tostring(job.running)
 			if job.running and type(job.label) == "string" then
 				running[#running + 1] = job
 			end
 		end
+		known = table.concat(now, " ")
 		table.sort(running, function(left, right)
 			if left.waiting ~= right.waiting then
 				return left.waiting == true
@@ -306,7 +266,9 @@ function M.new(options)
 			return left.id < right.id
 		end)
 		if shown() then
-			read()
+			if known ~= before or #(ctx.data.removed or {}) > 0 then
+				read()
+			end
 			draw()
 		end
 	end
@@ -327,11 +289,14 @@ function M.new(options)
 			read()
 			return
 		end
-		local place = { position = "right", focus = true, title = "jobs" }
-		if wraith.capabilities.window_center then
-			place.kind, place.position, place.width, place.height = "float", "center", width, height
-		end
-		window = wraith.windows.open(buffer, place)
+		window = wraith.windows.open(buffer, {
+			kind = "float",
+			position = "center",
+			width = width,
+			height = height,
+			title = "jobs",
+			focus = true,
+		})
 		if not timer then
 			-- a page closed by the user or by a shell that opened over it stops counting.
 			timer = wraith.timer.start(1000, function(tick)
