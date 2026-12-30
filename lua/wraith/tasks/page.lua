@@ -1,3 +1,4 @@
+local spoken = require("wraith.tasks.keys").spoken
 local rows = require("wraith.tasks.rows")
 
 local M = {}
@@ -122,7 +123,7 @@ function M.new(options, output)
 			lines[#lines + 1] = ""
 			local hints, column = "", 0
 			for _, action in ipairs({ "output", "follow", "editor", "stop", "background", "refresh", "close" }) do
-				local key = keys[action]
+				local key = keys[action] and spoken(keys[action])
 				if key then
 					local label = key .. " " .. action .. "  "
 					paint(
