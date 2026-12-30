@@ -10,18 +10,18 @@ what runs in a wraith conversation, for you and for the assistant: a strip above
 ○ agent · check other ports · 1m 04s
 ```
 
-a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every running agent has one row. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs.
+a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every conversation that works for the one on screen, such as an agent, has one row, which says so when it asks you. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs.
 
 a command that has ended is gone from the strip, and so is one that runs in the background: once it is handed over it is no longer yours to wait for, and the page of jobs is where it is found. the key is named only beside a command a turn still waits on. `hints = false` names no key in the strip or on the page, and `hints = "tips"` names them only while wraith's `tips` setting is on.
 
 ## the page of jobs
 
-`alt+j`, or `/jobs`, opens one window in the middle of the screen with every command and agent that runs, in whichever conversation, and the ones that ended last. the same key closes it, and so does opening a shell.
+`alt+j`, or `/jobs`, opens one window in the middle of the screen with every command that runs, in whichever conversation, and the ones that ended last. the same key closes it, and so does opening a shell.
 
 ```
 ● scan the lab  running 12s · the assistant waits for it
 ○ sweep the range  running 4m 10s · background
-○ agent · check other ports  running 1m 04s · background
+○ list the ports  running 1m 04s · background · check other ports
 
 ✓ list the hosts  completed · exit 0
 ✗ fetch the banner  failed · exit 7
@@ -161,9 +161,9 @@ require("shroud").setup({
 | --- | --- |
 | `task_output` | reads a window of lines from a job's output, running or finished. `offset` is a one-based line number; a negative one counts back from the last line. `limit` is 80 lines unless given, at most 200 |
 | `task_search` | returns the lines of a job's output that match a literal or a regular expression, each with its number, with up to 10 lines of context before and after |
-| `task_stop` | stops a running job, a command or an agent, and says how it ended |
+| `task_stop` | stops a running job and says how it ended |
 
-each acts only on a job of the conversation that calls it. the id is the one a receipt, a result or a notification gave; the assistant is shown its first eight characters, and six or more are enough. the session id an agent's report gives stands for that agent's job. output you chose to withhold from the assistant is never read, though such a job can still be stopped. wraith enforces both rules itself for any tool that is answered in place, and hands the tools output and job names with private values as references, which is also what a search matches against.
+each acts only on a job of the conversation that calls it. the id is the one a receipt, a result or a notification gave; the assistant is shown its first eight characters, and six or more are enough. output you chose to withhold from the assistant is never read, though such a job can still be stopped. wraith enforces both rules itself for any tool that is answered in place, and hands the tools output and job names with private values as references, which is also what a search matches against.
 
 a reply names the job, says how it stands, says which lines it holds and the offset to ask for next, and ends with the lines themselves: everything the tool says comes before the output, so no line of output can pass for the tool's words.
 

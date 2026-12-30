@@ -317,8 +317,7 @@ function M.setup()
 			.. "counts back from the last line, so -20 reads the last 20 lines. The reply says which lines it "
 			.. "holds and, when more follows, the offset to ask for next. Reading a running job does not make it "
 			.. "finish sooner and its notification arrives by itself, so never read in a loop to wait. Output the "
-			.. "user withheld cannot be read. An agent you started can also be named by the session id its "
-			.. "report gives.",
+			.. "user withheld cannot be read.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -367,8 +366,8 @@ function M.setup()
 		end,
 	})
 	wraith.tools.register("task_stop", {
-		description = "Stop a running job of this conversation by its id: a background command, or an agent "
-			.. "you started. The reply says whether the stop ended the job and how the job ended. A job whose "
+		description = "Stop a running job of this conversation by its id, such as a background command. "
+			.. "The reply says whether the stop ended the job and how the job ended. A job whose "
 			.. "output the user withheld can still be stopped.",
 		inline = true,
 		parameters = {

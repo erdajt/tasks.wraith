@@ -20,14 +20,13 @@ local options = {
 
 local slots = { prompt = "activity", sidebar = "sidebar", header = "header", footer = "footer" }
 
--- the tools whose jobs are agents, not commands.
-local agent_tools = { agent = true, fork = true, send_message = true }
-
 local accent = { foreground = "accent" }
 local muted = { foreground = "muted" }
 local strong = { bold = true }
+local warn = { foreground = "warn" }
 
-local state = { jobs = {}, hidden = 0, tips = true, region = nil, timer = nil, session = nil }
+local state =
+	{ jobs = {}, commands = {}, agents = {}, hidden = 0, tips = true, region = nil, timer = nil, session = nil }
 
 -- what the task list of a conversation comes to in one line; init hands it over when the list is kept.
 local summary = function() end
@@ -151,7 +150,12 @@ local function frame(now)
 				add({ { "└ $ " .. job.command, muted } })
 			end
 		else
-			add({ { options.marks.running .. " ", muted }, { name }, { time, muted } })
+			add({
+				{ options.marks.running .. " ", muted },
+				{ name },
+				{ time, muted },
+				{ job.asks and " · asks you" or "", warn },
+			})
 		end
 		left = left - 1
 	end
@@ -202,16 +206,14 @@ local function draw()
 	end
 end
 
--- running keeps the jobs of the conversation on screen that still run: the one a turn waits on first, then the oldest.
+-- running keeps the jobs of the conversation on screen that still run.
 local function running(data)
 	local found = {}
 	state.hidden = 0
 	for _, job in ipairs(data.items or {}) do
 		if job.running and job.session == data.session and type(job.label) == "string" then
 			local wanted = options.commands
-			if agent_tools[job.tool] then
-				wanted = options.agents
-			elseif not job.waiting then
+			if not job.waiting then
 				wanted = options.background == "rows"
 				if options.background == "count" then
 					state.hidden = state.hidden + 1
@@ -222,8 +224,35 @@ local function running(data)
 			end
 		end
 	end
+	return found
+end
+
+-- beside keeps the conversations that work for the one on screen.
+local function beside(data)
+	local found = {}
+	for _, item in ipairs(options.agents and data.items or {}) do
+		if item.parent == data.session and item.state ~= "resting" and item.started_ms then
+			found[#found + 1] = {
+				id = item.id,
+				label = "agent · " .. (item.label ~= "" and item.label or item.title),
+				started_ms = item.started_ms,
+				asks = item.state == "asking",
+			}
+		end
+	end
+	return found
+end
+
+-- join lists what runs: what a turn waits on first, then the oldest.
+local function join()
+	local found = {}
+	for _, list in ipairs({ state.commands, state.agents }) do
+		for _, job in ipairs(list) do
+			found[#found + 1] = job
+		end
+	end
 	table.sort(found, function(left, right)
-		if left.waiting ~= right.waiting then
+		if (left.waiting == true) ~= (right.waiting == true) then
 			return left.waiting == true
 		end
 		if left.started_ms ~= right.started_ms then
@@ -231,7 +260,7 @@ local function running(data)
 		end
 		return left.id < right.id
 	end)
-	return found
+	state.jobs = found
 end
 
 -- configure takes the user's choices over the defaults and refuses what the strip cannot do.
@@ -315,7 +344,14 @@ function M.setup(given, tasks, key)
 	wraith.events.on("jobs_changed", function(ctx)
 		took(ctx)
 		state.session = ctx.data.session or state.session
-		state.jobs = running(ctx.data)
+		state.commands = running(ctx.data)
+		join()
+		draw()
+	end)
+	wraith.events.on("conversations_changed", function(ctx)
+		took(ctx)
+		state.agents = beside(ctx.data)
+		join()
 		draw()
 	end)
 	for _, event in ipairs({ "ready", "session_changed" }) do

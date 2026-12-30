@@ -168,6 +168,7 @@ function M.setup(options)
 	if options.page ~= false then
 		local page = require("wraith.tasks.page").new(options.page ~= true and options.page or nil, output)
 		wraith.events.on("jobs_changed", page.jobs)
+		wraith.events.on("conversations_changed", page.conversations)
 		wraith.commands.create(
 			"jobs",
 			page.toggle,

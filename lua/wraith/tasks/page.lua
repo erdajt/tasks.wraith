@@ -166,16 +166,22 @@ function M.new(options, output)
 		end)
 	end
 
-	-- take keeps what the host says about the agents and the tips with every callback that carries it.
+	-- take keeps whether the user wants keys named, which every callback says.
 	local function take(ctx)
 		local status = ctx and ctx.status
 		if not status then
 			return
 		end
 		tips = hints == true or hints == "tips" and status.tips ~= false
+	end
+
+	-- conversations keeps the names of those beside the user's own, whose jobs are listed too.
+	function api.conversations(ctx)
 		names = {}
-		for _, agent in ipairs(status.agents or {}) do
-			names[agent.id] = agent.name
+		for _, item in ipairs(ctx.data.items or {}) do
+			if item.parent and item.parent ~= "" then
+				names[item.id] = item.label ~= "" and item.label or item.title
+			end
 		end
 	end
 
