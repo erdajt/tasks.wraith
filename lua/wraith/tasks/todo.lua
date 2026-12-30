@@ -122,8 +122,8 @@ function M.summary(session)
 end
 
 -- edit changes a conversation's list by the user's hand: change is given the items and returns nothing.
--- the assistant is told with its next request that the list is no longer as it wrote it, when that is so. a list that cannot be read is
--- not changed, and the user is told.
+-- the assistant is told with its next request that the list is no longer as it wrote it, when that is so. a list that
+-- cannot be read is not changed, and the user is told.
 function M.edit(session, change)
 	local kept = list(session, true)
 	if kept.broken then

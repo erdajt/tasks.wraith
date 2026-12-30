@@ -231,7 +231,7 @@ function M.new(options, output)
 					wraith.notify("the assistant is not waiting for that job")
 					return
 				elseif job.session ~= ctx.status.session then
-					wraith.notify("an agent waits for that job: open its conversation first")
+					wraith.notify("another conversation waits for that job: open it first")
 					return
 				end
 				wraith.commands.run("background")
