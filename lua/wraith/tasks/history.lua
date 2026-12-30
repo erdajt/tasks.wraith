@@ -7,10 +7,15 @@ local page, most = 50, 1000
 local usage = "/history lists the commands · /history <id> opens one, add follow or edit"
 local months = { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" }
 
--- when writes the time a job started as the clock said it then.
+-- when writes the time a job started, which is kept in utc, as the clock of the user says it.
 local function when(started)
-	local month, day, clock = tostring(started):match("^%d+%-(%d+)%-(%d+)T(%d+:%d+)")
-	return month and months[tonumber(month)] .. " " .. day .. " " .. clock or ""
+	local year, month, day, hour, min = tostring(started):match("^(%d+)%-(%d+)%-(%d+)T(%d+):(%d+)")
+	if not year then
+		return ""
+	end
+	local read = os.time({ year = year, month = month, day = day, hour = hour, min = min })
+	local here = os.date("*t", read + os.difftime(read, os.time(os.date("!*t", read))))
+	return ("%s %02d %02d:%02d"):format(months[here.month], here.day, here.hour, here.min)
 end
 
 -- new builds the history: one window that lists every command wraith has kept, the newest first, and what /history
