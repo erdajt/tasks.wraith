@@ -3,7 +3,7 @@ local M = {}
 
 -- notation turns a key as a setting names it into a mapping's notation. one that has it already stays as it is.
 function M.notation(key)
-	if key:match("^<.+>") then
+	if key == "" or key:match("^<.+>") then
 		return key
 	end
 
@@ -33,8 +33,8 @@ function M.spoken(keys)
 		if inner then
 			at = at + #inner + 2
 			local prefix = ""
-			while inner:match("^[CAScas]%-.") do
-				prefix = prefix .. ({ C = "ctrl+", A = "alt+", S = "shift+" })[inner:sub(1, 1):upper()]
+			while inner:match("^[CASMcasm]%-.") do
+				prefix = prefix .. ({ c = "ctrl+", a = "alt+", m = "alt+", s = "shift+" })[inner:sub(1, 1):lower()]
 				inner = inner:sub(3)
 			end
 			inner = ({ cr = "enter", lt = "<", space = "space" })[inner:lower()]
