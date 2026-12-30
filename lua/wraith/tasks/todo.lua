@@ -41,20 +41,29 @@ local function checked(saved)
 	return list
 end
 
--- list is a conversation's list, read from its file the first time it is asked for.
-local function list(session)
-	if lists[session] then
-		return lists[session]
+-- list is a conversation's list, read from its file the first time it is asked for. a file that is there and cannot be
+-- read says so in broken, is read again before a change, and is never written over.
+local function list(session, changes)
+	local known = lists[session]
+	if known and not (changes and known.broken) then
+		return known
 	end
-	local path, saved = file(session), nil
+	local path, saved, broken = file(session), nil, nil
 	if path then
-		local read, result = pcall(wraith.fs.read, path)
-		if read then
-			local decoded, value = pcall(wraith.json.decode, result.data)
-			saved = decoded and value or nil
+		local read, value = pcall(function()
+			if not wraith.fs.stat(path, { missing_ok = true }).exists then
+				return {}
+			end
+			return wraith.json.decode(wraith.fs.read(path).data)
+		end)
+		if read and type(value) == "table" then
+			saved = value
+		else
+			broken = "the task list cannot be read and stays as it is: repair or remove " .. path
 		end
 	end
 	lists[session] = checked(saved)
+	lists[session].broken = broken
 	return lists[session]
 end
 
@@ -113,9 +122,14 @@ function M.summary(session)
 end
 
 -- edit changes a conversation's list by the user's hand: change is given the items and returns nothing.
--- the assistant is told with its next request that the list is no longer as it wrote it.
+-- the assistant is told with its next request that the list is no longer as it wrote it. a list that cannot be read is
+-- not changed, and the user is told.
 function M.edit(session, change)
-	local kept = list(session)
+	local kept = list(session, true)
+	if kept.broken then
+		wraith.notify(kept.broken)
+		return
+	end
 	change(kept.items)
 	kept.touched = true
 	keep(session)
@@ -124,7 +138,7 @@ end
 -- add puts a new item at the end of the list, by the user's hand, and reports whether there was room for it.
 function M.add(session, text)
 	text = tidy(text)
-	if text == "" or #list(session).items >= most then
+	if text == "" or #list(session, true).items >= most then
 		return false
 	end
 	M.edit(session, function(items)
@@ -224,6 +238,10 @@ function M.setup(redraw)
 		},
 		run = function(ctx)
 			local session = ctx.data.session
+			local broken = list(session, true).broken
+			if broken then
+				return wraith.invocation.fail(ctx.invocation.id, broken)
+			end
 			lists[session] = checked({ items = ctx.data.arguments.items })
 			keep(session)
 			local text, summary = written(lists[session].items)
