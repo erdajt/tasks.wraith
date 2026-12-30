@@ -189,12 +189,10 @@ local function shown(kept)
 	return table.concat(lines, "\n")
 end
 
--- setup gives the assistant the tool that writes the list and shows it the list with every request, while an
--- item of it is open. the list goes after the last message and not into the instructions at the top: what a
--- provider has kept of the conversation so far stays good when the list changes.
--- redraw is called with the conversation whose list changed.
--- a request hook may not read a file, so the list of a conversation is read when the conversation comes on
--- screen or writes its list, before any request of its own is made.
+-- setup gives the assistant the tool that writes the list, and the list after the last message of every request while an
+-- item of it is open: what a provider has kept of the conversation so far stays good. redraw is called with the
+-- conversation whose list changed. a request hook may not read a file, so a list is read when its conversation comes on
+-- screen or writes it.
 function M.setup(redraw)
 	changed = redraw or changed
 	root = wraith.paths.stdpath("data") .. "/todo"
