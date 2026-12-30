@@ -118,7 +118,7 @@ function M.new(options, use)
 			wraith.notify("that job has ended")
 			return
 		end
-		wraith.jobs.stop({ id = job.id, session = job.session }, function(result)
+		wraith.jobs.stop({ id = job.id, session = job.session, asked = true }, function(result)
 			if not result.data.ok then
 				wraith.notify("stop: " .. tostring(result.data.error.message))
 			end

@@ -88,7 +88,11 @@ function M.setup(options)
 	end
 	local capabilities = wraith.capabilities
 	assert(
-		capabilities.job_buffers and capabilities.jobs_share and capabilities.editor_buffer and capabilities.jobs_all,
+		capabilities.job_buffers
+			and capabilities.jobs_share
+			and capabilities.editor_buffer
+			and capabilities.jobs_all
+			and capabilities.stop_asked,
 		"tasks needs a newer wraith"
 	)
 
