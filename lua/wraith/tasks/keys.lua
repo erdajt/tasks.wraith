@@ -25,13 +25,13 @@ function M.notation(key)
 	return "<" .. prefix .. key .. ">"
 end
 
--- spoken writes a mapping's keys the way a person says them: "<A-e>" is alt+e, "<Esc><Esc>" is esc esc.
+-- spoken writes a mapping's keys the way a person says them: "<A-e>" is alt+e, "<Esc><Esc>" is esc esc, "dd" is dd.
 function M.spoken(keys)
-	local parts, at = {}, 1
+	local parts, at, plain = {}, 1, false
 	while at <= #keys do
 		local inner = keys:match("^<([^>]+)>", at)
 		if inner then
-			at = at + #inner + 2
+			at, plain = at + #inner + 2, false
 			local prefix = ""
 			while inner:match("^[CASMcasm]%-.") do
 				prefix = prefix .. ({ c = "ctrl+", a = "alt+", m = "alt+", s = "shift+" })[inner:sub(1, 1):lower()]
@@ -42,8 +42,9 @@ function M.spoken(keys)
 				or inner
 			parts[#parts + 1] = prefix .. inner
 		else
-			parts[#parts + 1] = keys:sub(at, at)
-			at = at + 1
+			local last = plain and #parts or #parts + 1
+			parts[last] = (parts[last] or "") .. keys:sub(at, at)
+			at, plain = at + 1, true
 		end
 	end
 	return table.concat(parts, " ")
