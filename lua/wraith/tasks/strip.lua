@@ -31,6 +31,7 @@ local state =
 -- what the task list of a conversation comes to in one line; init hands it over when the list is kept.
 local summary = function() end
 local page_key = function() end
+local jobs = true
 
 -- task builds the line that stands for the task list of the conversation on screen: the item being worked on
 -- and how many are done of all. there is none while the list has nothing left to do.
@@ -160,11 +161,11 @@ local function frame(now)
 		left = left - 1
 	end
 	if left > 0 then
-		add({ { "… " .. left .. " more running" .. (state.tips and " · /jobs" or ""), muted } })
+		add({ { "… " .. left .. " more running" .. (state.tips and jobs and " · /jobs" or ""), muted } })
 	end
 	if state.hidden > 0 and #lines < most then
 		local said = state.hidden == 1 and "1 command in background" or state.hidden .. " commands in background"
-		add({ { options.marks.running .. " ", muted }, { said .. (state.tips and " · /jobs" or ""), muted } })
+		add({ { options.marks.running .. " ", muted }, { said .. (state.tips and jobs and " · /jobs" or ""), muted } })
 	end
 	return lines, spans
 end
@@ -330,10 +331,10 @@ end
 
 -- setup draws the running commands and agents of the conversation on screen, above the prompt unless told
 -- otherwise, under the line of its task list. tasks is what that line reads the list with, and key says which
--- key opens the list, named beside it for a user who wants keys named.
-function M.setup(given, tasks, key)
+-- key opens the list, named beside it for a user who wants keys named. listed says whether there is a page of jobs.
+function M.setup(given, tasks, key, listed)
 	configure(given)
-	summary, page_key = tasks or summary, key
+	summary, page_key, jobs = tasks or summary, key, listed
 	local function took(ctx)
 		local status = ctx.status
 		state.tips = options.hints == true or options.hints == "tips" and (not status or status.tips ~= false)

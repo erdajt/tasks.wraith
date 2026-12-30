@@ -37,7 +37,7 @@ the cursor moves as it does in any buffer: `j`, `k`, `gg`, `G`, `/` to search. o
 | `x` | stops the job, and the page stays open |
 | `b` | hands the command a turn waits on to the background |
 | `r` | reads the list again |
-| `q` | closes the page |
+| `q` `esc` | closes the page |
 
 ```lua
 require("shroud").setup({
@@ -128,7 +128,7 @@ the line names the item being worked on, or the next one that waits, and how man
 | `dd` | deletes it |
 | `J`, `K` | moves it down or up |
 | `C` | removes every finished task |
-| `q` | closes the list |
+| `q` `esc` | closes the list |
 
 `/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
 
@@ -169,7 +169,7 @@ a reply names the job, says how it stands, says which lines it holds and the off
 
 the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read scan the lab · lines 1-80 of 412`. each call counts toward `execution.tool_calls` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
 
-to keep only one of the two parts:
+to leave a part out:
 
 ```lua
 require("shroud").setup({
@@ -232,7 +232,7 @@ require("shroud").setup({
 })
 ```
 
-requires wraith host api 2 with the capabilities `job_buffers`, `jobs_share`, `editor_buffer` and `jobs_all`. an older wraith says that the package needs a newer one.
+requires wraith host api 2 with the capabilities `job_buffers`, `jobs_share`, `editor_buffer`, `jobs_all` and `stop_asked`. an older wraith says that the package needs a newer one.
 
 ## development
 

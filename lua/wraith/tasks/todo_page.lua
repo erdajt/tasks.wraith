@@ -1,6 +1,7 @@
 -- the page of the task list: every item of the conversation on screen in one floating window, where the user
 -- adds, rewrites, removes and reorders items and moves one between waiting, being worked on and done.
 local rows = require("wraith.tasks.rows")
+local spoken = require("wraith.tasks.keys").spoken
 
 local M = {}
 
@@ -113,6 +114,7 @@ function M.new(todo, options)
 			for _, action in ipairs(order) do
 				local key = keys[action]
 				if key then
+					key = spoken(key)
 					local label = key .. " " .. said[action] .. "  "
 					paint(
 						#lines,
@@ -246,9 +248,13 @@ function M.new(todo, options)
 				api.close()
 			end,
 		}
+		wraith.buffers.set_keymap(buffer, "buffer.normal", "<Esc>", actions.close, "close the page")
 		for action, key in pairs(keys) do
 			if key then
-				wraith.buffers.set_keymap(buffer, "buffer.normal", key, actions[action], said[action] .. " a task")
+				local about = action == "clear" and "remove the tasks that are done"
+					or action == "close" and "close the page"
+					or said[action] .. " a task"
+				wraith.buffers.set_keymap(buffer, "buffer.normal", key, actions[action], about)
 			end
 		end
 	end
@@ -305,7 +311,7 @@ function M.new(todo, options)
 	-- command is /todo: alone it opens the page, "add" with words adds an item, "clear" empties the list.
 	function api.command(ctx)
 		take(ctx)
-		local argument = (ctx.argument or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local argument = (ctx.argument or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
 		if argument == "" then
 			return api.toggle(ctx)
 		end

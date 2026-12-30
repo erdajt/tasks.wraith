@@ -226,9 +226,12 @@ function M.new(options, output)
 			follow = on("follow", open("follow")),
 			editor = on("editor", open("edit")),
 			stop = on("stop", output.stop),
-			background = on("background", function(job)
+			background = on("background", function(job, ctx)
 				if not job.waiting then
 					wraith.notify("the assistant is not waiting for that job")
+					return
+				elseif job.session ~= ctx.status.session then
+					wraith.notify("an agent waits for that job: open its conversation first")
 					return
 				end
 				wraith.commands.run("background")
@@ -242,9 +245,19 @@ function M.new(options, output)
 				api.close()
 			end,
 		}
+		local about = {
+			output = "open the output of a job",
+			follow = "follow the output of a job",
+			editor = "open the output of a job in your editor",
+			stop = "stop a job",
+			background = "let the assistant go on without a job",
+			refresh = "read the jobs again",
+			close = "close the page",
+		}
+		wraith.buffers.set_keymap(buffer, "buffer.normal", "<Esc>", actions.close, about.close)
 		for action, key in pairs(keys) do
 			if key then
-				wraith.buffers.set_keymap(buffer, "buffer.normal", key, actions[action], action .. " a job")
+				wraith.buffers.set_keymap(buffer, "buffer.normal", key, actions[action], about[action])
 			end
 		end
 	end

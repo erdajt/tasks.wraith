@@ -11,9 +11,9 @@ local lists = {}
 local changed = function() end
 local root
 
--- tidy makes one line of a text and keeps it inside the longest an item may be.
+-- tidy makes one line of a text, with one blank between its words, and keeps it inside the longest an item may be.
 local function tidy(text)
-	text = text:gsub("%c+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+	text = text:gsub("[%c%s]+", " "):gsub("^ ", ""):gsub(" $", "")
 	return rows.cut(text, longest)
 end
 
@@ -122,7 +122,7 @@ function M.summary(session)
 end
 
 -- edit changes a conversation's list by the user's hand: change is given the items and returns nothing.
--- the assistant is told with its next request that the list is no longer as it wrote it. a list that cannot be read is
+-- the assistant is told with its next request that the list is no longer as it wrote it, when that is so. a list that cannot be read is
 -- not changed, and the user is told.
 function M.edit(session, change)
 	local kept = list(session, true)
@@ -130,9 +130,12 @@ function M.edit(session, change)
 		wraith.notify(kept.broken)
 		return
 	end
+	local before = wraith.json.encode(kept.items)
 	change(kept.items)
-	kept.touched = true
-	keep(session)
+	if wraith.json.encode(kept.items) ~= before then
+		kept.touched = true
+		keep(session)
+	end
 end
 
 -- add puts a new item at the end of the list, by the user's hand, and reports whether there was room for it.

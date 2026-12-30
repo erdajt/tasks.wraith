@@ -194,7 +194,7 @@ function M.setup(options)
 		local strip = require("wraith.tasks.strip")
 		strip.setup(options.strip, todo and todo.summary, function()
 			return todo and use.list_key and keys.spoken(use.list_key)
-		end)
+		end, options.page ~= false)
 		redraw[#redraw + 1] = strip.redraw
 	end
 	if options.tools ~= false then
