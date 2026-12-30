@@ -133,11 +133,19 @@ function M.setup(options)
 		return use[name]
 	end)
 	local history = require("wraith.tasks.history").new(output, shown.hints)
-	wraith.events.on("jobs_changed", function(ctx)
+	-- heard acts on an event in a callback of its own: an observer that runs out of time loses what it began.
+	local function heard(event, act)
+		wraith.events.on(event, function(ctx)
+			wraith.schedule(function()
+				act(ctx)
+			end)
+		end)
+	end
+	heard("jobs_changed", function(ctx)
 		output.jobs(ctx.data.items or {})
 		history.jobs(ctx.data.items or {})
 	end)
-	wraith.events.on("session_changed", output.close)
+	heard("session_changed", output.close)
 	wraith.events.on("tasks.output", function(ctx)
 		output.open(ctx.data.id)
 	end)
@@ -171,7 +179,7 @@ function M.setup(options)
 	end
 	if options.page ~= false then
 		local page = require("wraith.tasks.page").new(options.page ~= true and options.page or nil, output)
-		wraith.events.on("jobs_changed", page.jobs)
+		heard("jobs_changed", page.jobs)
 		wraith.events.on("conversations_changed", page.conversations)
 		wraith.commands.create(
 			"jobs",
@@ -194,7 +202,7 @@ function M.setup(options)
 	end
 
 	-- a key holds as soon as it was changed; those of an output from the next one that is opened.
-	wraith.events.on("config_changed", function(ctx)
+	heard("config_changed", function(ctx)
 		if not table.concat(ctx.data.changed, "\n"):find("packages.tasks.", 1, true) then
 			return
 		end
