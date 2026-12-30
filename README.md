@@ -5,9 +5,9 @@ what runs in a wraith conversation, for you and for the assistant: a strip above
 ## the strip
 
 ```
-● scan the lab · 12s · ctrl+b to run in background
-└ $ nmap -sV 10.0.0.5
-○ agent · check other ports · 1m 04s
+● run the tests · 12s · ctrl+b to run in background
+└ $ go test ./...
+○ agent · read the other packages · 1m 04s
 ```
 
 a job is named by the title the assistant gave the command, by a tool call's name and subject, or by the command itself. the command a turn waits on comes first, with the key that hands it to the background; every conversation that works for the one on screen, such as an agent, has one row, which says so when it asks you. the strip takes at most six rows from the conversation, counts the jobs that do not fit, and gives the rows back when nothing runs.
@@ -19,9 +19,9 @@ a command that has ended is gone from the strip, and so is one that runs in the 
 `alt+j`, or `/jobs`, opens one window in the middle of the screen with every command that runs, in whichever conversation, and the ones that ended last. the same key closes it, and so does opening a shell.
 
 ```
-● scan the lab  running 12s · the assistant waits for it
+● run the tests  running 12s · the assistant waits for it
 ○ sweep the range  running 4m 10s · background
-○ list the ports  running 1m 04s · background · check other ports
+○ list the packages  running 1m 04s · background · read the other packages
 
 ✓ list the hosts  completed · exit 0
 ✗ fetch the banner  failed · exit 7
@@ -167,7 +167,7 @@ each acts only on a job of the conversation that calls it. the id is the one a r
 
 a reply names the job, says how it stands, says which lines it holds and the offset to ask for next, and ends with the lines themselves: everything the tool says comes before the output, so no line of output can pass for the tool's words.
 
-the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read scan the lab · lines 1-80 of 412`. each call counts toward `execution.tool_calls` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
+the tools are answered in place: no approval, no job of their own, one row in the transcript such as `read run the tests · lines 1-80 of 412`. each call counts toward `execution.tool_calls` for the turn. wraith tells the assistant when a job finishes, so the tools are for reading and stopping, never for waiting.
 
 to leave a part out:
 
