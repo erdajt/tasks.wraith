@@ -20,7 +20,8 @@ local places = {
 	{ "follow_key", "editor_key", "stop_key", "share_key", kept = { q = true, r = true, i = true, esc = true } },
 }
 
-local known = { strip = true, tools = true, page = true, key = true, list = true, list_key = true, output = true }
+local known =
+	{ strip = true, tools = true, page = true, key = true, list = true, list_key = true, output = true, finish = true }
 
 -- usable writes a key as a mapping names it, false for none, and says what is wrong with one that is no key.
 local function usable(name, value)
@@ -169,7 +170,7 @@ function M.setup(options)
 			for _, draw in ipairs(redraw) do
 				draw(session)
 			end
-		end)
+		end, options.finish)
 		local list = require("wraith.tasks.todo_page").new(todo, options.list ~= true and options.list or nil)
 		redraw[#redraw + 1] = list.changed
 		wraith.events.on("session_changed", list.follow)

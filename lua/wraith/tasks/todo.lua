@@ -8,6 +8,10 @@ local M = {}
 local most, longest = 30, 200
 local states = { pending = "pending", active = "active", done = "done", in_progress = "active", completed = "done" }
 local lists = {}
+
+-- written holds the message of the user a conversation's list was last written for.
+local written_for = {}
+
 local changed = function() end
 local root
 
@@ -165,7 +169,7 @@ local function written(items)
 		said = said .. " " .. (current.state == "active" and "active: " or "next: ") .. current.text
 		row = row .. " · " .. current.text
 	else
-		said = said .. " every item is done."
+		said = said .. " every item is done. before you tell the user so, check the result against what they asked for."
 	end
 	return said, row
 end
@@ -189,11 +193,45 @@ local function shown(kept)
 	return table.concat(lines, "\n")
 end
 
+-- unfinished sends the assistant back to a list it wrote for the prompt it has just answered while steps of it are open.
+-- it is told once for each count of finished steps, so it goes on only as long as it gets further.
+local function unfinished(ctx)
+	local working = {}
+	for _, item in ipairs(ctx.data.items) do
+		if (item.parent or "") ~= "" and item.state ~= "resting" then
+			working[item.parent] = true
+		end
+	end
+
+	for _, rest in ipairs(ctx.data.rested) do
+		local prompt = written_for[rest.id]
+		local latest = ctx.status and ctx.status.session == rest.id and ctx.status.latest_user
+		local goes_on = rest.running == 0 and not working[rest.id]
+		if (rest.parent or "") == "" and rest.reason == "replied" and goes_on and latest and latest.id == prompt then
+			local items = list(rest.id).items
+			local done, current = counts(items)
+			if current and wraith.config.get("packages.tasks.finish") then
+				local open = #items - done
+				local text = "your turn ended while " .. (open == 1 and "1 step" or open .. " steps")
+				wraith.conversations.tell({
+					session = rest.id,
+					key = "tasks.finish " .. prompt .. " " .. done,
+					wake = true,
+					text = text
+						.. " of your task list are open. go on with them, or mark what is finished as done. if only the user "
+						.. "can take it further, say in one line what you need from them.",
+					shown = "tasks " .. done .. "/" .. #items .. " · goes on with the open steps",
+				}, function() end)
+			end
+		end
+	end
+end
+
 -- setup gives the assistant the tool that writes the list, and the list after the last message of every request while an
 -- item of it is open: what a provider has kept of the conversation so far stays good. redraw is called with the
 -- conversation whose list changed. a request hook may not read a file, so a list is read when its conversation comes on
 -- screen or writes it.
-function M.setup(redraw)
+function M.setup(redraw, finish)
 	changed = redraw or changed
 	root = wraith.paths.stdpath("data") .. "/todo"
 	for _, event in ipairs({ "ready", "session_changed" }) do
@@ -253,11 +291,26 @@ function M.setup(redraw)
 				end
 			end
 			lists[session] = checked({ items = ctx.data.arguments.items })
+			written_for[session] = ctx.status.latest_user and ctx.status.latest_user.id
 			keep(session)
 			local text, summary = written(lists[session].items)
 			wraith.invocation.finish(ctx.invocation.id, { text = text, summary = summary })
 		end,
 	})
+
+	if wraith.capabilities.conversations_own_rest then
+		wraith.settings.define("finish", {
+			section = "execution",
+			default = true,
+			given = finish,
+			description = "send the assistant back when it stops while steps of its task list are open",
+		})
+		wraith.events.on("conversations_changed", function(ctx)
+			wraith.schedule(function()
+				unfinished(ctx)
+			end)
+		end)
+	end
 
 	wraith.hooks.add("before_request", function(ctx)
 		local kept = lists[ctx.session_id]

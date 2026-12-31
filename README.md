@@ -130,6 +130,8 @@ the line names the item being worked on, or the next one that waits, and how man
 | `C` | removes every finished task |
 | `q` `esc` | closes the list |
 
+when the assistant ends its turn while steps of a list it wrote for your prompt are open, it is sent back to them, and a row says so. it does the rest, or says what it needs from you. this happens again only when it has finished more steps than the last time. it does not happen after you stopped it or declined a call, or while a command or an agent it started still runs. when it marks the last step as done it is asked to check the result before it tells you. `/set packages.tasks.finish false` turns the first part off. agents are not sent back: their answer ends their work.
+
 `/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
 
 the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request while a task on it is open, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. the list is appended to ordinary user text, or follows protected tool evidence as a separate message, not in the instructions at the top of a request, so a change to it does not make a provider read the whole conversation again. a list on which everything is done is not sent. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`. nothing makes the assistant go on when it stops with tasks open: whether to continue is its own call.
@@ -142,6 +144,7 @@ require("shroud").setup({
 		"erdajt/tasks.wraith",
 		opts = {
 			list_key = "alt+t", -- the key that opens and closes the list; false for none
+			finish = true, -- send the assistant back to steps it left open
 			list = {
 				width = 72,
 				height = 16,
