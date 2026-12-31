@@ -9,7 +9,7 @@ local most, longest = 30, 200
 local states = { pending = "pending", active = "active", done = "done", in_progress = "active", completed = "done" }
 local lists = {}
 
--- written holds the message of the user a conversation's list was last written for.
+-- written_for holds the turn a conversation's list was last written in.
 local written_for = {}
 
 local changed = function() end
@@ -194,7 +194,8 @@ local function shown(kept)
 end
 
 -- unfinished sends the assistant back to a list it wrote for the prompt it has just answered while steps of it are open.
--- it is told once for each count of finished steps, so it goes on only as long as it gets further.
+-- it is told once for each count of finished steps, so it goes on only as long as it gets further. what the user stopped
+-- or declined is not taken up again, and in blocks mode the next step is theirs.
 local function unfinished(ctx)
 	local working = {}
 	for _, item in ipairs(ctx.data.items) do
@@ -203,11 +204,14 @@ local function unfinished(ctx)
 		end
 	end
 
+	local approves, mode = pcall(wraith.config.get, "packages.approval.mode")
 	for _, rest in ipairs(ctx.data.rested) do
-		local prompt = written_for[rest.id]
-		local latest = ctx.status and ctx.status.session == rest.id and ctx.status.latest_user
-		local goes_on = rest.running == 0 and not working[rest.id]
-		if (rest.parent or "") == "" and rest.reason == "replied" and goes_on and latest and latest.id == prompt then
+		if rest.reason == "stopped" or rest.reason == "declined" then
+			written_for[rest.id] = nil
+		end
+		local turn = written_for[rest.id]
+		local goes_on = rest.running == 0 and not working[rest.id] and not (approves and mode == "blocks")
+		if (rest.parent or "") == "" and rest.reason == "replied" and goes_on and turn and rest.turn == turn then
 			local items = list(rest.id).items
 			local done, current = counts(items)
 			if current and wraith.config.get("packages.tasks.finish") then
@@ -215,8 +219,9 @@ local function unfinished(ctx)
 				local text = "your turn ended while " .. (open == 1 and "1 step" or open .. " steps")
 				wraith.conversations.tell({
 					session = rest.id,
-					key = "tasks.finish " .. prompt .. " " .. done,
+					key = "tasks.finish " .. turn .. " " .. done,
 					wake = true,
+					continues = true,
 					text = text
 						.. " of your task list are open. go on with them, or mark what is finished as done. if only the user "
 						.. "can take it further, say in one line what you need from them.",
@@ -289,7 +294,7 @@ function M.setup(redraw, finish)
 				end
 			end
 			lists[session] = checked({ items = ctx.data.arguments.items })
-			written_for[session] = ctx.status.latest_user and ctx.status.latest_user.id
+			written_for[session] = ctx.data.turn
 			keep(session)
 			local text, summary = written(lists[session].items)
 			wraith.invocation.finish(ctx.invocation.id, { text = text, summary = summary })

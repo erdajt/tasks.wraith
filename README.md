@@ -130,7 +130,7 @@ the line names the item being worked on, or the next one that waits, and how man
 | `C` | removes every finished task |
 | `q` `esc` | closes the list |
 
-when the assistant ends its turn while steps of a list it wrote for your prompt are open, it is sent back to them, and a row says so. it does the rest, or says what it needs from you. this happens again only when it has finished more steps than the last time. it does not happen after you stopped it or declined a call, or while a command or an agent it started still runs. when it marks the last step as done it is asked to check the result before it tells you. `/set packages.tasks.finish false` turns the first part off. agents are not sent back: their answer ends their work.
+when the assistant ends its turn while steps of a list it wrote for your prompt are open, it is sent back to them, and a row says so. it does the rest, or says what it needs from you. this happens again only when it has finished more steps than the last time. it does not happen after you stopped it or declined a call, in blocks mode, or while a command or an agent it started still runs, and its tool calls count on toward the limit of the turn. when it marks the last step as done it is asked to check the result before it tells you. `/set packages.tasks.finish false` turns the first part off. agents are not sent back: their answer ends their work.
 
 `/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
 
