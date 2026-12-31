@@ -243,12 +243,10 @@ function M.setup(redraw, finish)
 	end
 
 	wraith.tools.register("todo_write", {
-		description = "Keep the list of steps for the work you are doing, so that you and the user can follow it. "
-			.. "Use it when the work takes three or more steps, not for a single step or a question. "
-			.. "Each call replaces the whole list: send every item, with the step you are on as active and each "
-			.. "finished step as done as soon as it is finished. Keep one item active at a time. An empty list "
-			.. "clears it. The user sees the list above the prompt and can change it, and you are shown the list "
-			.. "as it stands with every request, so do not repeat it in your answer.",
+		description = "Keep the list of steps for work of three or more steps, so that you and the user can follow "
+			.. "it. Each call replaces the whole list: send every item, the one step you are on as active and each "
+			.. "finished one as done as soon as it is. An empty list clears it. The user sees the list and can "
+			.. "change it, and you are shown it with every request, so do not repeat it in your answer.",
 		inline = true,
 		parameters = {
 			type = "object",

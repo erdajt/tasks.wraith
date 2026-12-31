@@ -311,13 +311,9 @@ end
 -- setup registers the three tools that act on a job of the conversation that calls them.
 function M.setup()
 	wraith.tools.register("task_output", {
-		description = "Read lines of a job's output by the job's id, whether the job still runs or has finished. "
-			.. "Use it for the lines a result or notification says are not shown, or to look at what a background "
-			.. "job has written so far. offset is a one-based line number, line 1 when omitted; a negative offset "
-			.. "counts back from the last line, so -20 reads the last 20 lines. The reply says which lines it "
-			.. "holds and, when more follows, the offset to ask for next. Reading a running job does not make it "
-			.. "finish sooner and its notification arrives by itself, so never read in a loop to wait. Output the "
-			.. "user withheld cannot be read.",
+		description = "Read lines of a job's output, while it runs or after. Use it for the lines a result or "
+			.. "notification says are not shown. The reply gives the offset to ask for when more follows. The end of "
+			.. "a job is told by itself, so never read in a loop to wait. Output the user withheld cannot be read.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -338,13 +334,11 @@ function M.setup()
 		end,
 	})
 	wraith.tools.register("task_search", {
-		description = "Search a job's output for text and get the matching lines, each with its line number. "
-			.. "pattern is literal text unless regex is true; a regex uses RE2 syntax, without lookaround or "
-			.. "backreferences. before and after add 0-10 lines of context around each match. offset starts "
-			.. "the search at that line number and limit caps the lines returned; the reply gives the offset to "
-			.. "ask for when more follows. Prefer it to reading a long output page by page. Private values "
-			.. "appear as wraith::NAME references in the output; search for the reference, since the value "
-			.. "itself is not there to match.",
+		description = "Search a job's output for text and get the matching lines with their numbers; prefer it to "
+			.. "reading a long output page by page. pattern is literal text unless regex is true; a regex uses RE2 "
+			.. "syntax, without lookaround or backreferences. before and after add lines of context. The reply gives "
+			.. "the offset to ask for when more follows. Private values stand as wraith::NAME in the output; search "
+			.. "for that.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -366,9 +360,8 @@ function M.setup()
 		end,
 	})
 	wraith.tools.register("task_stop", {
-		description = "Stop a running job of this conversation by its id, such as a background command. "
-			.. "The reply says whether the stop ended the job and how the job ended. A job whose "
-			.. "output the user withheld can still be stopped.",
+		description = "Stop a running job of this conversation, such as a background command, also one whose output "
+			.. "the user withheld. The reply says how it ended.",
 		inline = true,
 		parameters = {
 			type = "object",
