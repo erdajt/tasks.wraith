@@ -134,7 +134,7 @@ when the assistant ends its turn while steps of a list it wrote for your prompt 
 
 `/todo add <task>` adds a task without opening the list, and `/todo clear` empties it.
 
-the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request while a task on it is open, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. the list is appended to ordinary user text, or follows protected tool evidence as a separate message, not in the instructions at the top of a request, so a change to it does not make a provider read the whole conversation again. a list on which everything is done is not sent. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`. nothing makes the assistant go on when it stops with tasks open: whether to continue is its own call.
+the list is yours as much as the assistant's. the assistant is shown the list as it stands with every request while a task on it is open, and is told once when you changed it after it last wrote it, so a task you add, reorder or mark is what it works from. the list is appended to ordinary user text, or follows protected tool evidence as a separate message, not in the instructions at the top of a request, so a change to it does not make a provider read the whole conversation again. a list on which everything is done is not sent. it writes the list with one tool, `todo_write`, which replaces the whole list and is answered in place: no approval, one row in the transcript such as `tasks 1/3 · build the automaton`.
 
 each conversation has its own list, at most 30 items of 200 characters, a longer text being cut, saved under wraith's data directory in `todo/` so it is there when the conversation is resumed. the list and its page work in every mode. a file that is there but cannot be read, for example after an edit by hand, is left alone: the list stays empty, a change is refused with the path of the file, and it is read again once it is repaired or removed.
 
@@ -163,7 +163,7 @@ require("shroud").setup({
 | tool | what it does |
 | --- | --- |
 | `task_output` | reads a window of lines from a job's output, running or finished. `offset` is a one-based line number; a negative one counts back from the last line. `limit` is 80 lines unless given, at most 200 |
-| `task_search` | returns the lines of a job's output that match a literal or a regular expression, each with its number, with up to 10 lines of context before and after |
+| `task_search` | returns the lines of a job's output that match an RE2 expression, each with its number, with up to 10 lines of `context` around each |
 | `task_stop` | stops a running job and says how it ended |
 
 each acts only on a job of the conversation that calls it. the id is the one a receipt, a result or a notification gave; the assistant is shown its first eight characters, and six or more are enough. output you chose to withhold from the assistant is never read, though such a job can still be stopped. wraith enforces both rules itself for any tool that is answered in place, and hands the tools output and job names with private values as references, which is also what a search matches against.

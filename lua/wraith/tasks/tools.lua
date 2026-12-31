@@ -238,10 +238,10 @@ local function read(ctx, search)
 	}
 	if search then
 		query.pattern = arguments.pattern
-		query.regex = arguments.regex or false
+		query.regex = true
 		query.ignore_case = arguments.ignore_case or false
-		query.before = arguments.before or 0
-		query.after = arguments.after or 0
+		query.before = arguments.context or 0
+		query.after = arguments.context or 0
 	end
 	local function serve(from)
 		query.from = from
@@ -263,7 +263,7 @@ local function read(ctx, search)
 					search,
 					ctx.data.budget,
 					math.max(1, from),
-					search and (query.before > 0 or query.after > 0)
+					search and query.before > 0
 				)
 			)
 		end)
@@ -335,10 +335,8 @@ function M.setup()
 	})
 	wraith.tools.register("task_search", {
 		description = "Search a job's output for text and get the matching lines with their numbers; prefer it to "
-			.. "reading a long output page by page. pattern is literal text unless regex is true; a regex uses RE2 "
-			.. "syntax, without lookaround or backreferences. before and after add lines of context. The reply gives "
-			.. "the offset to ask for when more follows. Private values stand as wraith::NAME in the output; search "
-			.. "for that.",
+			.. "reading a long output page by page. The reply gives the offset to ask for when more follows. Private "
+			.. "values stand as wraith::NAME in the output; search for that.",
 		inline = true,
 		parameters = {
 			type = "object",
@@ -346,11 +344,14 @@ function M.setup()
 			required = { "id", "pattern" },
 			properties = {
 				id = id,
-				pattern = { type = "string", minLength = 1, maxLength = 1024 },
-				regex = { type = "boolean" },
+				pattern = {
+					type = "string",
+					minLength = 1,
+					maxLength = 1024,
+					description = "RE2 regular expression, matched one line at a time",
+				},
 				ignore_case = { type = "boolean" },
-				before = { type = "integer", minimum = 0, maximum = 10 },
-				after = { type = "integer", minimum = 0, maximum = 10 },
+				context = { type = "integer", minimum = 0, maximum = 10, description = "lines around each match" },
 				offset = { type = "integer", minimum = 0, description = "one-based line number to start at" },
 				limit = limit,
 			},
