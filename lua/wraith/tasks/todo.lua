@@ -225,7 +225,6 @@ function M.setup(redraw)
 							text = { type = "string", minLength = 1, description = "the step, in a few words" },
 							state = {
 								type = "string",
-								enum = { "pending", "active", "done", "in_progress", "completed" },
 								description = "pending, active or done",
 							},
 						},
@@ -242,6 +241,16 @@ function M.setup(redraw)
 			local broken = list(session, true).broken
 			if broken then
 				return wraith.invocation.fail(ctx.invocation.id, broken)
+			end
+			for index, item in ipairs(ctx.data.arguments.items) do
+				if not states[item.state] then
+					return wraith.invocation.fail(
+						ctx.invocation.id,
+						"item "
+							.. index
+							.. " has an unknown state: use pending, active or done. the task list is not changed"
+					)
+				end
 			end
 			lists[session] = checked({ items = ctx.data.arguments.items })
 			keep(session)
