@@ -101,7 +101,7 @@ another package shows an output here with `wraith.events.emit("tasks.output", { 
 
 ## the keys
 
-the keys that open the pages and those of an output are settings: `packages.tasks.jobs_key`, `list_key`, `follow_key`, `editor_key`, `stop_key` and `share_key`, in `config.yaml`, in `/settings.packages` or with `/set`, such as `/set packages.tasks.jobs_key alt+u`. an empty one leaves its key out. one that is no key, or that is the key of another of them or of the output already, is named in a notice, and the usual one holds, or none where that is taken too. a changed key holds at once, in an output from the next one you open. an option given to `setup` holds at every start whatever the file says. a key you mapped to something else stays yours.
+the keys that open the pages and those of an output are settings: `packages.tasks.jobs_key`, `list_key`, `follow_key`, `editor_key`, `stop_key` and `share_key`, in `config.yaml`, in `/settings` or with `/set`, such as `/set packages.tasks.jobs_key alt+u`. an empty one leaves its key out. one that is no key, or that is the key of another of them or of the output already, is named in a notice, and the usual one holds, or none where that is taken too. a changed key holds at once, in an output from the next one you open. an option given to `setup` holds at every start whatever the file says. a key you mapped to something else stays yours.
 
 ## the task list
 

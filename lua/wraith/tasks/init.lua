@@ -106,8 +106,13 @@ function M.setup(options)
 		stop_key = given(shown.stop, "output stop"),
 		share_key = given(shown.share, "output share"),
 	}
+	-- an older wraith has no sections and lists the settings by package.
+	local section = capabilities.settings_sections and "keys" or nil
 	for name, about in pairs(settings) do
-		wraith.settings.define(name, { default = about[1], given = set[name], description = about[2] })
+		wraith.settings.define(
+			name,
+			{ section = section, default = about[1], given = set[name], description = about[2] }
+		)
 	end
 	local off = { jobs_key = options.page == false, list_key = options.list == false }
 	local use, wrong = chosen(off)
