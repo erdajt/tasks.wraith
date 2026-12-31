@@ -4,7 +4,7 @@ local M = {}
 
 local modes = { "prompt.insert", "prompt.normal", "chat.normal", "buffer.normal" }
 
--- settings are the keys the user may change in config.yaml and /settings.packages; empty for none.
+-- settings are the keys the user may change in config.yaml and /settings; empty for none.
 local settings = {
 	jobs_key = { "alt+j", "opens and closes the page of jobs" },
 	list_key = { "alt+t", "opens and closes the task list" },
