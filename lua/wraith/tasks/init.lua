@@ -139,11 +139,23 @@ function M.setup(options)
 		return use[name]
 	end)
 	local history = require("wraith.tasks.history").new(output, shown.hints)
-	-- heard acts on an event in a callback of its own: an observer that runs out of time loses what it began.
+	-- heard acts on an event in a callback of its own: an observer that runs out of time loses what it began. each event
+	-- tells a whole state, so that callback takes the last one. one that did not come within a second is asked for again.
 	local function heard(event, act)
+		local last, asked = nil, 0
 		wraith.events.on(event, function(ctx)
+			local waits = last and os.clock() - asked < 1
+			last = ctx
+			if waits then
+				return
+			end
+			asked = os.clock()
 			wraith.schedule(function()
-				act(ctx)
+				local now = last
+				last = nil
+				if now then
+					act(now)
+				end
 			end)
 		end)
 	end
